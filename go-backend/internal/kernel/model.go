@@ -54,6 +54,9 @@ type Settings struct {
 	// Mieru client-side preferences carried in share links & Clash configs.
 	MieruMultiplexing  string `json:"mieruMultiplexing,omitempty"`
 	MieruHandshakeMode string `json:"mieruHandshakeMode,omitempty"`
+
+	TsubasaUpstream string `json:"tsubasaUpstream,omitempty"`
+	TsubasaFEC      *bool  `json:"tsubasaFec,omitempty"`
 }
 
 // HopRange returns the port-hopping range, or 0, 0 when disabled.
@@ -177,7 +180,7 @@ func (in Inbound) NetworkOn(kernelType string) string {
 // traffic counters.
 func (in Inbound) Network() string {
 	switch in.Protocol {
-	case ProtocolHysteria2, ProtocolTUIC, ProtocolWireGuard:
+	case ProtocolHysteria2, ProtocolTUIC, ProtocolWireGuard, ProtocolTsubasa:
 		return "udp"
 	case ProtocolSOCKS:
 		return "tcp,udp"
@@ -397,7 +400,10 @@ func normalizeTransport(t *Transport) error {
 func normalizeSettings(in *Inbound) error {
 	s := &in.Settings
 	s.UUID = strings.TrimSpace(s.UUID)
-	s.Password = strings.TrimSpace(s.Password)
+	if in.Protocol != ProtocolTsubasa {
+		s.Password = strings.TrimSpace(s.Password)
+		s.TsubasaUpstream, s.TsubasaFEC = "", nil
+	}
 	s.Method = strings.TrimSpace(s.Method)
 	s.Flow = strings.TrimSpace(s.Flow)
 	if in.Protocol != ProtocolNaive && in.Protocol != ProtocolSOCKS && in.Protocol != ProtocolHTTP && in.Protocol != ProtocolMieru {
@@ -525,6 +531,19 @@ func normalizeSettings(in *Inbound) error {
 	case ProtocolMieru:
 		s.UUID, s.Method, s.Flow = "", "", ""
 		if err := normalizeMieru(s); err != nil {
+			return err
+		}
+	case ProtocolTsubasa:
+		s.UUID, s.Method, s.Flow = "", "", ""
+		s.TsubasaUpstream = strings.TrimSpace(s.TsubasaUpstream)
+		if s.Password == "" {
+			s.Password = RandomPassword()
+		}
+		if s.TsubasaFEC == nil {
+			enabled := true
+			s.TsubasaFEC = &enabled
+		}
+		if err := validateTsubasa(*in); err != nil {
 			return err
 		}
 	case ProtocolSnell:

@@ -252,9 +252,14 @@ func writeSet(b *strings.Builder, name, typ string, elems []string) {
 	b.WriteString("\t}\n")
 }
 
-// nftScript builds the atomic ruleset. Chains have policy accept and only
-// count, except that a port with a whitelist drops packets from sources not
-// on it (only that port; nothing else on the host is affected).
+type nftConfig struct {
+	ports               []Port
+	users               []int64
+	mitigateConfusedTCP bool
+}
+
+// nftScript builds the atomic ruleset. Chains accept by default. Whitelists
+// and rate limits apply per inbound. The optional ICMP filter is host-wide.
 //
 // Hop ranges are redirected before filtering, so counters and whitelists see
 // the inbound port. Only traffic addressed to this host is redirected; the
@@ -266,13 +271,18 @@ func writeSet(b *strings.Builder, name, typ string, elems []string) {
 // input chain by destination port, download in the output chain by source
 // port. Replies to port-hopped packets still carry the inbound port there
 // (NAT is undone later, in postrouting), so hopping is limited too.
-func nftScript(rules []counterRule, guards map[int64]allowGuard, hops []hopRule, users []int64, limits map[int64]rateLimit) string {
+func nftScript(cfg nftConfig) (script string, deleteOnly bool) {
+	rules := expandPorts(cfg.ports)
+	users := sortedUsers(cfg.users)
 	var b strings.Builder
 	fmt.Fprintf(&b, "table inet %s {}\n", nftTable)
 	fmt.Fprintf(&b, "delete table inet %s\n", nftTable)
-	if len(rules) == 0 && len(users) == 0 {
-		return b.String()
+	if len(rules) == 0 && len(users) == 0 && !cfg.mitigateConfusedTCP {
+		return b.String(), true
 	}
+	guards := expandGuards(cfg.ports)
+	hops := expandHops(cfg.ports)
+	limits := expandLimits(cfg.ports)
 	fmt.Fprintf(&b, "table inet %s {\n", nftTable)
 	for _, r := range rules {
 		fmt.Fprintf(&b, "\tcounter %s {}\n", r.name("in"))
@@ -305,6 +315,10 @@ func nftScript(rules []counterRule, guards map[int64]allowGuard, hops []hopRule,
 		writeSet(&b, fmt.Sprintf("allow6_%d", id), "ipv6_addr", guards[id].v6)
 	}
 	b.WriteString("\tchain input {\n\t\ttype filter hook input priority -150; policy accept;\n")
+	if cfg.mitigateConfusedTCP {
+		// CVE-2026-157840: quoted IPv4 source starts 8 + 12 bytes into ICMP.
+		b.WriteString("\t\tmeta nfproto ipv4 iifname != \"lo\" icmp type destination-unreachable @th,160,32 0x7f000006 drop\n")
+	}
 	for _, r := range rules {
 		if _, ok := guards[r.InboundID]; !ok {
 			continue
@@ -346,7 +360,7 @@ func nftScript(rules []counterRule, guards map[int64]allowGuard, hops []hopRule,
 		}
 	}
 	b.WriteString("}\n")
-	return b.String()
+	return b.String(), false
 }
 
 type nftState struct {
@@ -446,7 +460,7 @@ func (n *nftCounters) removeTables() error {
 	return nil
 }
 
-func (n *nftCounters) sync(ports []Port, users []int64) error {
+func (n *nftCounters) sync(cfg nftConfig) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if err := nftAvailable(); err != nil {
@@ -463,15 +477,13 @@ func (n *nftCounters) sync(ports []Port, users []int64) error {
 		n.lastErr = err.Error()
 		return err
 	}
-	rules := expandPorts(ports)
-	users = sortedUsers(users)
-	script := nftScript(rules, expandGuards(ports), expandHops(ports), users, expandLimits(ports))
+	script, deleteOnly := nftScript(cfg)
 	if table == legacyNftTable {
 		script = strings.ReplaceAll(script, nftTable, legacyNftTable)
 	}
 	sig := hashString(script)
 
-	if sig == n.state.Signature && ((len(rules) == 0 && len(users) == 0) || exists) {
+	if sig == n.state.Signature && (exists || deleteOnly) {
 		n.lastErr = ""
 		return nil
 	}

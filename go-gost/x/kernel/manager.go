@@ -40,7 +40,8 @@ type Manager struct {
 	onlineIPs   *onlineIPTracker
 	mux         *sniMux
 	// lastNftErr is the last nftables sync failure logged (guarded by mu).
-	lastNftErr string
+	lastNftErr       string
+	mitigationWarned bool
 }
 
 var (
@@ -168,37 +169,34 @@ func (m *Manager) persist() {
 	_ = writeFileAtomic(m.statePath(), b, 0o600)
 }
 
-func (m *Manager) allPorts() []Port {
+func (m *Manager) nftConfig() nftConfig {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var ports []Port
+	var cfg nftConfig
 	for _, inst := range m.instances {
-		ports = append(ports, inst.req.Ports...)
+		cfg.ports = append(cfg.ports, inst.req.Ports...)
+		cfg.users = append(cfg.users, inst.req.UserMarks...)
 	}
-	return ports
-}
-
-func (m *Manager) allUserMarks() []int64 {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var ids []int64
-	for _, inst := range m.instances {
-		ids = append(ids, inst.req.UserMarks...)
-	}
-	return ids
+	ts := m.instances["tsubasa"]
+	cfg.mitigateConfusedTCP = ts != nil && ts.req.Enabled && len(ts.req.Ports) > 0
+	return cfg
 }
 
 // syncNft installs access rules before any protected process starts. Counter
 // failures remain non-fatal for kernels without a whitelist.
 func (m *Manager) syncNft() error {
-	err := m.nft.sync(m.allPorts(), m.allUserMarks())
+	cfg := m.nftConfig()
+	err := m.nft.sync(cfg)
+	m.mu.Lock()
+	if err != nil && cfg.mitigateConfusedTCP && !m.mitigationWarned {
+		m.instances["tsubasa"].logs.add("[flyx] 无法应用 CVE-2026-157840 临时缓解规则，请检查 nftables 并升级 Linux 内核")
+	}
+	m.mitigationWarned = err != nil && cfg.mitigateConfusedTCP
 	if err == nil {
-		m.mu.Lock()
 		m.lastNftErr = ""
 		m.mu.Unlock()
 		return nil
 	}
-	m.mu.Lock()
 	// The same failure repeats on every apply (e.g. no permission in a
 	// container); log it once per kernel instead of on every change.
 	logIt := err.Error() != m.lastNftErr
@@ -474,6 +472,9 @@ func (m *Manager) startProcesses(inst *instance) {
 		binDir := filepath.Dir(bin)
 		p := newProcess(bin, expandArgs(spec.Args, runDir, binDir), runDir, inst.logs)
 		p.env = expandEnv(spec.Env, runDir, binDir)
+		if len(p.env) > 0 && kernelType != "tsubasa" {
+			p.env = append(os.Environ(), p.env...)
+		}
 		p.prefix = prefix
 		if m.onlineIPs != nil && (kernelType == "xray" || kernelType == "singbox") {
 			kt := kernelType
@@ -536,13 +537,20 @@ func (m *Manager) Control(kernelType, action string) (State, error) {
 		return State{Type: kernelType}, fmt.Errorf("内核 %s 未部署", kernelType)
 	}
 
+	var syncErr error
 	switch action {
 	case "stop":
 		m.stopProcesses(inst)
 		m.mu.Lock()
 		inst.req.Enabled = false
 		m.mu.Unlock()
+		if kernelType == "tsubasa" {
+			syncErr = m.syncNft()
+		}
 	case "start", "restart":
+		if kernelType == "tsubasa" && len(inst.req.Processes) == 0 {
+			return m.state(kernelType, false), nil
+		}
 		m.stopProcesses(inst)
 		m.mu.Lock()
 		inst.req.Enabled = true
@@ -558,7 +566,7 @@ func (m *Manager) Control(kernelType, action string) (State, error) {
 		return State{}, fmt.Errorf("未知操作: %s", action)
 	}
 	m.persist()
-	return m.state(kernelType, false), nil
+	return m.state(kernelType, false), syncErr
 }
 
 func (m *Manager) state(kernelType string, withLogs bool) State {
@@ -600,8 +608,10 @@ func (m *Manager) state(kernelType string, withLogs bool) State {
 func (m *Manager) Status(logsFor string) Status {
 	m.mu.Lock()
 	types := make([]string, 0, len(m.instances))
-	for t := range m.instances {
+	hasPorts := false
+	for t, inst := range m.instances {
 		types = append(types, t)
+		hasPorts = hasPorts || len(inst.req.Ports) > 0
 	}
 	m.mu.Unlock()
 	sort.Strings(types)
@@ -615,7 +625,7 @@ func (m *Manager) Status(logsFor string) Status {
 	for _, t := range types {
 		out.Kernels = append(out.Kernels, m.state(t, t == logsFor))
 	}
-	if len(m.allPorts()) == 0 {
+	if !hasPorts {
 		if err := nftAvailable(); err != nil {
 			out.NftError = nftUnavailableText(err)
 		} else {

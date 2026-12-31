@@ -14,6 +14,7 @@ const (
 	TypeSingbox = "singbox"
 	TypeSnell   = "snell"
 	TypeMieru   = "mieru"
+	TypeTsubasa = "tsubasa"
 )
 
 const (
@@ -26,6 +27,7 @@ const (
 	ProtocolAnyTLS      = "anytls"
 	ProtocolSnell       = "snell"
 	ProtocolMieru       = "mieru"
+	ProtocolTsubasa     = "tsubasa"
 	ProtocolNaive       = "naive"
 	ProtocolSOCKS       = "socks"
 	ProtocolHTTP        = "http"
@@ -38,8 +40,7 @@ const (
 	TransportGRPC  = "grpc"
 	TransportXHTTP = "xhttp"
 	TransportQUIC  = "quic"
-	// TransportUDP is WireGuard / Mieru UDP transport.
-	TransportUDP = "udp"
+	TransportUDP   = "udp"
 )
 
 const (
@@ -71,8 +72,7 @@ type Download struct {
 	Archive     string            `json:"archive"`
 	BinName     string            `json:"binName"`
 	ArchMap     map[string]string `json:"archMap"`
-	// Pinned SHA-256 per version and mapped arch, for projects that publish
-	// no checksum files (Snell, shadow-tls). Only these versions install.
+	// Pinned SHA-256 per version and mapped arch. Only these versions install.
 	Pinned map[string]map[string]string `json:"-"`
 	// GitHub repo + asset template for digest lookup ("" when unused).
 	GitHubRepo  string `json:"-"`
@@ -294,6 +294,17 @@ var catalog = []Info{
 				{Type: TransportTCP, Securities: []string{SecurityNone}},
 				{Type: TransportUDP, Securities: []string{SecurityNone}},
 			}},
+		},
+	},
+	{
+		Type:        TypeTsubasa,
+		Name:        "Tsubasa",
+		Implemented: true,
+		CertModes:   []string{},
+		Download:    tsubasaDownload,
+		Versions:    []string{TsubasaVersion},
+		Protocols: []ProtocolCap{
+			{Protocol: ProtocolTsubasa, Transports: []TransportCap{{Type: TransportUDP, Securities: []string{SecurityNone}}}},
 		},
 	},
 	{

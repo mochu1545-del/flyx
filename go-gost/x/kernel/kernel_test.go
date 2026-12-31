@@ -317,7 +317,7 @@ func TestParseChecksum(t *testing.T) {
 }
 
 func TestNftScriptOnlyCounts(t *testing.T) {
-	script := nftScript(expandPorts([]Port{{InboundID: 2, Port: 80, Network: "tcp,udp"}, {InboundID: 1, Port: 443, Network: "tcp"}}), nil, nil, nil, nil)
+	script, _ := nftScript(nftConfig{ports: []Port{{InboundID: 2, Port: 80, Network: "tcp,udp"}, {InboundID: 1, Port: 443, Network: "tcp"}}})
 	for _, bad := range []string{"drop", "reject", "policy drop"} {
 		if strings.Contains(script, bad) {
 			t.Fatalf("counting table must never filter: %s", script)
@@ -360,7 +360,7 @@ func TestNftScriptWhitelist(t *testing.T) {
 		{InboundID: 1, Port: 443, Network: "tcp", Allow: []string{"127.0.0.0/8", "::1/128", "198.51.100.7/32", "127.0.0.1/32"}},
 		{InboundID: 2, Port: 8388, Network: "tcp,udp"},
 	}
-	script := nftScript(expandPorts(ports), expandGuards(ports), expandHops(ports), nil, nil)
+	script, _ := nftScript(nftConfig{ports: ports})
 	for _, want := range []string{
 		"set allow4_1 {",
 		"elements = { 127.0.0.0/8, 127.0.0.1/32, 198.51.100.7/32 }",
@@ -545,7 +545,7 @@ func TestNftScriptPortHopping(t *testing.T) {
 		{InboundID: 3, Port: 443, Network: "udp", HopFrom: 20000, HopTo: 30000, Allow: []string{"127.0.0.0/8"}},
 		{InboundID: 4, Port: 8443, Network: "udp"},
 	}
-	script := nftScript(expandPorts(ports), expandGuards(ports), expandHops(ports), nil, nil)
+	script, _ := nftScript(nftConfig{ports: ports})
 	for _, want := range []string{
 		"type nat hook prerouting priority -100;",
 		"type nat hook output priority -100;",
@@ -558,7 +558,7 @@ func TestNftScriptPortHopping(t *testing.T) {
 	if strings.Count(script, "redirect") != 2 {
 		t.Fatalf("only the hopping inbound is redirected (once per hook):\n%s", script)
 	}
-	if strings.Contains(nftScript(expandPorts(ports[1:]), nil, expandHops(ports[1:]), nil, nil), "hop_") {
+	if script, _ := nftScript(nftConfig{ports: ports[1:]}); strings.Contains(script, "hop_") {
 		t.Fatal("no hop chains without hop ranges")
 	}
 	if _, err := exec.LookPath("nft"); err == nil && os.Geteuid() == 0 {
@@ -581,7 +581,7 @@ func TestNftScriptUserMarks(t *testing.T) {
 	if len(users) != 2 || users[0] != 7 {
 		t.Fatalf("users: %v", users)
 	}
-	script := nftScript(expandPorts(ports), nil, nil, users, nil)
+	script, _ := nftScript(nftConfig{ports: ports, users: users})
 	for _, want := range []string{
 		"counter uup_7 {}", "counter udown_9 {}",
 		"meta mark 0x46560007 ct mark set meta mark counter name uup_7",
@@ -659,7 +659,7 @@ func TestNftScriptSpeedLimits(t *testing.T) {
 		{InboundID: 6, Port: 8443, Network: "tcp", LimitDownMbps: 1},
 		{InboundID: 7, Port: 9443, Network: "tcp"},
 	}
-	script := nftScript(expandPorts(ports), nil, expandHops(ports), nil, expandLimits(ports))
+	script, _ := nftScript(nftConfig{ports: ports})
 	for _, want := range []string{
 		// 10 Mbit/s = 1250000 B/s; the bucket is 0.2 s, at least 64 KiB.
 		"limit rl_up_5 { rate over 1250000 bytes/second burst 250000 bytes }",
@@ -686,7 +686,7 @@ func TestNftScriptSpeedLimits(t *testing.T) {
 		strings.Index(script, `tcp sport 443 limit`) > strings.Index(script, "tcp sport 443 counter") {
 		t.Fatalf("limits must come before the counters:\n%s", script)
 	}
-	if nftScript(expandPorts(ports[2:]), nil, nil, nil, expandLimits(ports[2:])) != nftScript(expandPorts(ports[2:]), nil, nil, nil, nil) {
+	if script, _ := nftScript(nftConfig{ports: ports[2:]}); strings.Contains(script, "limit ") {
 		t.Fatal("no limit objects without limits")
 	}
 	// nft needs root to read the ruleset cache, as in the hopping test.
