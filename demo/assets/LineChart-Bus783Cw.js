@@ -1,0 +1,1 @@
+import{r as a}from"./index-ue8R8lE9.js";import{a as t,b as o}from"./CartesianChart-CutOyPYx.js";var i=["axis"],s=a.forwardRef((r,e)=>a.createElement(t,{chartName:"LineChart",defaultTooltipEventType:"axis",validateTooltipEventTypes:i,tooltipPayloadSearcher:o,categoricalChartProps:r,ref:e}));export{s as L};

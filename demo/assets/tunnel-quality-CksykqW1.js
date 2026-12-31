@@ -1,0 +1,1 @@
+const L="monitor_tunnel_quality_interval_sec",E=1,n=1,t=3600,I=N=>{const _=Number(N);return Number.isInteger(_)&&_>=1&&_<=3600?_:1},e=N=>{const _=N.trim();if(!_)return"请输入探测间隔";const T=Number(_);return Number.isInteger(T)?T<1||T>3600?"探测间隔必须在 1 到 3600 秒之间":null:"探测间隔必须是整数"},A=N=>N===1?"每秒":`每 ${N} 秒`;export{E as D,n as M,L as T,t as a,I as p,A as t,e as v};
