@@ -19,6 +19,18 @@ func handleKernelCommand(cmdType string, data interface{}) (interface{}, error) 
 	}
 	m := kernel.Default()
 	switch cmdType {
+	case "KernelPickTsubasaTun":
+		var req struct {
+			Exclude []string `json:"exclude"`
+		}
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, fmt.Errorf("解析 TUN 网段排除列表失败: %w", err)
+		}
+		addr, err := kernel.PickTsubasaTun(req.Exclude)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{"addr": addr}, nil
 	case "KernelPickUDPPort":
 		var req struct {
 			Exclude []int `json:"exclude"`

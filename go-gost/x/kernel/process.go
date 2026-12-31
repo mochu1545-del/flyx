@@ -62,6 +62,7 @@ type process struct {
 	logs   *logRing
 	prefix string            // prepended to output lines when a kernel runs several processes
 	onLine func(string) bool // optional line observer; returns true to omit line from logs
+	tun    *tunGateway
 
 	mu        sync.Mutex
 	cmd       *exec.Cmd
@@ -93,6 +94,13 @@ func (p *process) start() {
 
 func (p *process) supervise() {
 	defer close(p.done)
+	if p.tun != nil && p.tun.after != nil {
+		select {
+		case <-p.stopCh:
+			return
+		case <-p.tun.after:
+		}
+	}
 	backoff := time.Second
 	for {
 		began := time.Now()
@@ -133,6 +141,18 @@ func (p *process) runOnce() error {
 	default:
 	}
 
+	if p.tun != nil {
+		if err := checkTunBinary(p.bin); err != nil {
+			return err
+		}
+		host, err := inspectTunHost()
+		if err != nil {
+			return err
+		}
+		if err := host.check(p.tun.addr); err != nil {
+			return err
+		}
+	}
 	cmd := exec.Command(p.bin, p.args...)
 	cmd.Dir = p.dir
 	cmd.Env = p.env
@@ -148,7 +168,11 @@ func (p *process) runOnce() error {
 	}
 	p.mu.Lock()
 	p.cmd = cmd
-	p.running = true
+	p.running = p.tun == nil
+	if p.tun != nil {
+		p.tun.natReady = false
+		p.lastErr = "等待 Yamabiko 网关启用 NAT 和 UDP 监听"
+	}
 	p.pid = cmd.Process.Pid
 	p.startedAt = time.Now().UnixMilli()
 	var stopped bool
@@ -159,7 +183,7 @@ func (p *process) runOnce() error {
 	}
 	p.mu.Unlock()
 	if stopped {
-		signalGroup(cmd.Process.Pid, syscall.SIGTERM)
+		p.signal(syscall.SIGTERM)
 	}
 
 	scanDone := make(chan struct{})
@@ -211,6 +235,10 @@ func (p *process) signal(sig syscall.Signal) {
 	cmd := p.cmd
 	p.mu.Unlock()
 	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	if p.tun != nil && sig == syscall.SIGTERM {
+		_ = cmd.Process.Signal(sig)
 		return
 	}
 	signalGroup(cmd.Process.Pid, sig)

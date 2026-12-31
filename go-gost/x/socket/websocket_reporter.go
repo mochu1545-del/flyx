@@ -1054,7 +1054,7 @@ func (w *WebSocketReporter) routeCommand(ctx context.Context, cmd CommandMessage
 		response.Type = cmd.Type + "Response"
 		response.Data, err = handleTuneCommand(cmd.Type, cmd.Data)
 
-	case "KernelApply", "KernelControl", "KernelStatus", "KernelMuxApply", "KernelPickUDPPort":
+	case "KernelApply", "KernelControl", "KernelStatus", "KernelMuxApply", "KernelPickUDPPort", "KernelPickTsubasaTun":
 		response.Type = cmd.Type + "Response"
 		response.Data, err = handleKernelCommand(cmd.Type, cmd.Data)
 
