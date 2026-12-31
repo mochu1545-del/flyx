@@ -1,8 +1,8 @@
 # 升级
 
-## 升级到 3.12.3
+## 升级到 3.12.4
 
-先按[备份说明](./backup.md)导出数据，另行备份数据库、`.env`、`docker-compose.yml` 和正在使用的端口或 HTTPS 覆盖配置。面板自升级只备份部分配置文件。先升级面板，再逐台升级 Agent。每台重新上线后检查原有入站和转发规则，确认正常再继续。
+先按[备份说明](./backup.md)导出数据，另行备份数据库、`.env`、`docker-compose.yml` 和正在使用的端口或 HTTPS 覆盖配置。面板自升级只备份部分配置文件。从 3.12.3 升级时，只需更新面板。已有入站保留原配置，无需重装内核。若从更早版本升级，请先升级面板，再逐台升级 Agent，确认节点上线、入站和转发正常后再继续。
 
 ## FLYX 命名兼容
 
@@ -50,7 +50,7 @@ curl -L https://github.com/mochu1545-del/flyx/releases/latest/download/panel_ins
 到 [Releases](https://github.com/mochu1545-del/flyx/releases) 复制对应版本的命令，例如：
 
 ```bash
-curl -L https://github.com/mochu1545-del/flyx/releases/download/3.12.3/panel_install.sh -o panel_install.sh && chmod +x panel_install.sh && ./panel_install.sh
+curl -L https://github.com/mochu1545-del/flyx/releases/download/3.12.4/panel_install.sh -o panel_install.sh && chmod +x panel_install.sh && ./panel_install.sh
 ```
 
 ## agent 升级
@@ -59,7 +59,7 @@ curl -L https://github.com/mochu1545-del/flyx/releases/download/3.12.3/panel_ins
 
 面板升级后建议把 agent 也升级到同一版本：新功能（例如回程检测、订阅流量统计）需要新 agent，旧 agent 能照常转发，只是用不了这些功能。Xray、sing-box、Snell、Mieru 和 Tsubasa 的版本在 **服务器 → 内核** 中单独更换，见 [内核与协议](./kernels.md)。
 
-要使用 [Yamabiko (TUN)](./kernels.md#用-yamabiko-连接)，先将面板和对应节点 Agent 都升级到 3.12.3，再确认 Tsubasa 内核版本为 314.03 或更高。已有 UDP 入站保留原模式、密码和客户端命令。建议另建 Yamabiko 入站。手动切换模式时默认生成新密码，需重新配置客户端。
+要使用 [Yamabiko (TUN)](./kernels.md#用-yamabiko-连接)，先将面板和对应节点 Agent 都升级到 3.12.3 或更高版本，再确认 Tsubasa 内核版本为 314.03 或更高。已有 UDP 入站保留原模式、密码和客户端命令。建议另建 Yamabiko 入站。手动切换模式时默认生成新密码，需重新配置客户端。
 
 ### 流量可靠上报
 

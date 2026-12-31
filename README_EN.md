@@ -17,7 +17,7 @@ Manage servers, multi-kernel proxy nodes, relay tunnels, subscription distributi
 
 [简体中文](README.md) · **English**
 
-[**3.12.3 release notes**](doc/changelog.md) · Import new Tsubasa TUN inbounds into Yamabiko with a link or QR code. Back up the database and deployment files, then upgrade the panel and each node agent.
+[**3.12.4 release notes**](doc/changelog.md) · Choose Yamabiko (TUN) or UDP forwarding when creating a Tsubasa inbound. Open Share to copy the link or command. If you are on 3.12.3, only the panel needs an update.
 
 [🚀 Upstream Demo (Admin & User Views)](https://kure29.github.io/flyx/demo/) · [📖 Documentation](doc/guide/) · [⚡ Quick Start](doc/guide/getting-started.md) · [📦 Releases](https://github.com/mochu1545-del/flyx/releases)
 
