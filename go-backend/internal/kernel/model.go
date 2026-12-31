@@ -172,6 +172,10 @@ func (in Inbound) Tag() string {
 // NetworkOn is Network for the kernel serving the inbound: sing-box's Snell
 // has no QUIC proxy mode, so it only listens on TCP.
 func (in Inbound) NetworkOn(kernelType string) string {
+	if kernelType == TypeXray && in.Transport.Type == TransportXHTTP && in.Security.Type == SecurityTLS &&
+		len(in.Security.ALPN) == 1 && in.Security.ALPN[0] == "h3" {
+		return "udp"
+	}
 	if in.Protocol == ProtocolSnell && kernelType == TypeSingbox {
 		return "tcp"
 	}

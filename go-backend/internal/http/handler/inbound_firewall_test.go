@@ -160,6 +160,8 @@ func TestKernelFirewallListenerNetworks(t *testing.T) {
 		network string
 	}{
 		{kernel.TypeXray, kernel.Inbound{Protocol: kernel.ProtocolShadowsocks}, "tcp,udp"},
+		{kernel.TypeXray, kernel.Inbound{Protocol: kernel.ProtocolVLESS, Transport: kernel.Transport{Type: kernel.TransportXHTTP}, Security: kernel.Security{Type: kernel.SecurityTLS, SNI: "example.org", ALPN: []string{"h3"}}}, "udp"},
+		{kernel.TypeXray, kernel.Inbound{Protocol: kernel.ProtocolVLESS, Transport: kernel.Transport{Type: kernel.TransportXHTTP}, Security: kernel.Security{Type: kernel.SecurityTLS, SNI: "example.org", ALPN: []string{"h2", "h3"}}}, "tcp"},
 		{kernel.TypeSingbox, kernel.Inbound{Protocol: kernel.ProtocolHysteria2, Settings: kernel.Settings{PortHopping: "41000-41005"}}, "udp"},
 		{kernel.TypeSingbox, kernel.Inbound{Protocol: kernel.ProtocolSnell, Settings: kernel.Settings{SnellVersion: 5}}, "tcp"},
 		{kernel.TypeSnell, kernel.Inbound{Protocol: kernel.ProtocolSnell, Settings: kernel.Settings{SnellVersion: 5}}, "tcp,udp"},
@@ -167,6 +169,7 @@ func TestKernelFirewallListenerNetworks(t *testing.T) {
 		{kernel.TypeMieru, kernel.Inbound{Protocol: kernel.ProtocolMieru}, "tcp"},
 		{kernel.TypeMieru, kernel.Inbound{Protocol: kernel.ProtocolMieru, Transport: kernel.Transport{Type: kernel.TransportUDP}}, "udp"},
 		{kernel.TypeTsubasa, kernel.Inbound{Protocol: kernel.ProtocolTsubasa, Settings: kernel.Settings{TsubasaUpstream: "127.0.0.1:51820"}}, "udp"},
+		{kernel.TypeTsubasa, kernel.Inbound{Protocol: kernel.ProtocolTsubasa, Settings: kernel.Settings{TsubasaMode: "tun", TsubasaTunAddr: "10.90.5.1/24"}}, "udp"},
 	} {
 		k := kernels[tc.kind]
 		if k == nil {
@@ -247,6 +250,8 @@ func TestInboundFirewallEligibility(t *testing.T) {
 	for _, extra := range []string{
 		`{"listen":"127.0.0.1"}`, `{"Port":12345}`, `{"listen_port":8443}`, `{"portBindings":[]}`,
 		`{"listenIPAddress":"::1"}`, `{"settings":{"auth":"noauth"}}`, `{"users":[]}`,
+		`{"streamSettings":{"rawSettings":{"acceptProxyProtocol":true}}}`,
+		`{"streamSettings":{"tlsSettings":{"alpn":["h3"]}}}`, `{"streamSettings":{"security":"none"}}`,
 		`{"streamSettings":{"network":"udp"}}`, `{"streamSettings":{"sockopt":{"acceptProxyProtocol":true}}}`,
 	} {
 		row := *base

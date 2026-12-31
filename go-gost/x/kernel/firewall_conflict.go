@@ -49,6 +49,9 @@ func (c firewallChain) check(manual []firewallRule, p firewallPort) (open, confl
 		} else {
 			line, _, _ = strings.Cut(line, " comment ")
 			line = strings.TrimSpace(nftCounter.ReplaceAllString(line, ""))
+			if strings.Contains(line, " vmap ") {
+				return false, true
+			}
 		}
 		allow := strings.TrimSuffix(strings.TrimSuffix(line, " -j ACCEPT"), " accept")
 		if allow != line && (allow == match || allow == anyAddr || (c.family == "inet" && allow == p.Network+" dport "+strconv.Itoa(p.Port))) {
@@ -62,10 +65,7 @@ func (c firewallChain) check(manual []firewallRule, p firewallPort) (open, confl
 			continue
 		}
 		if strings.Contains(line, " ! ") || strings.Contains(line, " != ") {
-			if allow != line || strings.Contains(line, "dport") {
-				return false, true
-			}
-			continue
+			return false, true
 		}
 		if _, suffix, ok := strings.Cut(line, " -p "); ok {
 			proto, _, _ := strings.Cut(suffix, " ")
@@ -94,6 +94,8 @@ func (c firewallChain) check(manual []firewallRule, p firewallPort) (open, confl
 				establishedAccept.MatchString(line) || strings.HasPrefix(line, "icmp ") || strings.HasPrefix(line, "icmpv6 ") {
 				continue
 			}
+			return false, true
+		case c.table != "" && line != "" && !strings.HasSuffix(line, " drop"):
 			return false, true
 		}
 		if _, suffix, ok := strings.Cut(line, " -j "); ok && !ufwJump.MatchString(suffix) {

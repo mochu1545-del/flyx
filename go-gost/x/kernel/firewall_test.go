@@ -184,6 +184,30 @@ func TestFirewallUFW(t *testing.T) {
 	}
 }
 
+func TestFirewallDefersToCustomNftVerdicts(t *testing.T) {
+	for _, rule := range []string{
+		"ip saddr vmap @trusted",
+		"ip saddr vmap { 192.0.2.5 : accept }",
+		"ip saddr != 192.0.2.3 jump allowlist",
+		"ip saddr @trusted queue num 0",
+		"ip saddr @trusted accept",
+	} {
+		t.Run(rule, func(t *testing.T) {
+			f := fakeFirewall{nft: fmt.Sprintf(`table inet host { # handle 1
+	chain ingress { # handle 1
+		type filter hook input priority 0; policy drop;
+		%s # handle 4
+	}
+}
+`, rule)}
+			ports := []firewallPort{{"0.0.0.0", "tcp", 8443}}
+			if err := reconcileFirewall(t.TempDir(), ports, f.run); err == nil || len(f.writes) != 0 {
+				t.Fatalf("custom policy widened: %v %v", err, f.writes)
+			}
+		})
+	}
+}
+
 func TestFirewallNativeNft(t *testing.T) {
 	dir := t.TempDir()
 	const template = `table ip filter { # handle 1

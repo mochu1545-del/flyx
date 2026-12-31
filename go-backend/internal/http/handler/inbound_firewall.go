@@ -54,10 +54,11 @@ func overridesInboundListener(extra map[string]interface{}) bool {
 	for key, value := range extra {
 		switch strings.ToLower(strings.ReplaceAll(key, "_", "")) {
 		case "listen", "listenport", "listenipaddress", "port", "portbindings", "protocol", "type",
-			"network", "transport", "udp", "acceptproxyprotocol", "proxyprotocol", "proxyprotocolacceptnoheader",
+			"network", "transport", "security", "alpn", "udp", "acceptproxyprotocol", "proxyprotocol", "proxyprotocolacceptnoheader",
 			"users", "accounts", "clients", "auth", "password", "method", "psk", "peers", "fallbacks":
 			return true
-		case "settings", "streamsettings", "sockopt", "tcpsettings", "wssettings", "httpupgradesettings":
+		case "settings", "streamsettings", "sockopt", "tcpsettings", "rawsettings", "tlssettings",
+			"wssettings", "httpupgradesettings", "xhttpsettings", "splithttpsettings", "grpcsettings":
 			section, ok := value.(map[string]interface{})
 			if !ok || overridesInboundListener(section) {
 				return true
