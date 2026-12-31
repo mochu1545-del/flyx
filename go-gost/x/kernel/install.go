@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -142,7 +143,12 @@ func install(d *Download, binDir string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), downloadTimeout)
 	defer cancel()
 
-	if d.GitHub != nil && (strings.Contains(url, "{VERSION}") || url == "" || (want == "" && sumURL == "")) {
+	if d.BinName == "tsubasa-server" && sumURL != "" {
+		want, err = tsubasaChecksum(ctx, sumURL, path.Base(url))
+		if err != nil {
+			return err
+		}
+	} else if d.GitHub != nil && (strings.Contains(url, "{VERSION}") || url == "" || (want == "" && sumURL == "")) {
 		ghURL, digest, err := resolveGitHub(ctx, d.GitHub, arch)
 		if err != nil {
 			return err

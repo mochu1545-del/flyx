@@ -387,7 +387,16 @@ async function answer(config: InternalAxiosRequestConfig) {
             ? JSON.parse(config.data)
             : config.data;
 
-        echo = { id: Date.now() % 100000, ...body };
+        const id = Date.now() % 100000;
+
+        echo =
+          bare === "inbound/create" && body.protocol === "tsubasa"
+            ? {
+                id,
+                tsubasaUpstream:
+                  body.settings?.tsubasaUpstream || "127.0.0.1:52180",
+              }
+            : { id, ...body };
       } catch {
         echo = null;
       }

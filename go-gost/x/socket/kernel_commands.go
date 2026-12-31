@@ -3,6 +3,8 @@ package socket
 import (
 	"encoding/json"
 	"fmt"
+	"net"
+	"slices"
 
 	"github.com/go-gost/x/kernel"
 )
@@ -17,6 +19,27 @@ func handleKernelCommand(cmdType string, data interface{}) (interface{}, error) 
 	}
 	m := kernel.Default()
 	switch cmdType {
+	case "KernelPickUDPPort":
+		var req struct {
+			Exclude []int `json:"exclude"`
+		}
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, fmt.Errorf("解析 UDP 端口排除列表失败: %w", err)
+		}
+		for range 64 {
+			conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+			if err != nil {
+				return nil, fmt.Errorf("申请本机 UDP 端口失败: %w", err)
+			}
+			port := conn.LocalAddr().(*net.UDPAddr).Port
+			if err := conn.Close(); err != nil {
+				return nil, err
+			}
+			if !slices.Contains(req.Exclude, port) {
+				return map[string]int{"port": port}, nil
+			}
+		}
+		return nil, fmt.Errorf("未找到可用的本机 UDP 端口")
 	case "KernelApply":
 		var req kernel.ApplyRequest
 		if err := json.Unmarshal(raw, &req); err != nil {

@@ -129,6 +129,12 @@ func RenderWith(kernelType string, inbounds []Inbound, opts RenderOptions) (Rend
 			return Rendered{}, err
 		}
 		out = r
+	case TypeTsubasa:
+		r, err := renderTsubasa(sorted)
+		if err != nil {
+			return Rendered{}, err
+		}
+		out = r
 	default:
 		return Rendered{}, fmt.Errorf("暂不支持内核 %s", kernelType)
 	}

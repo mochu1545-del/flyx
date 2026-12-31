@@ -22,7 +22,7 @@ func TestNftIdentityUsesLiveTablesWhenStateIsLost(t *testing.T) {
 				}
 			}
 			n := newNftCounters(dir)
-			if err := n.sync([]Port{{InboundID: 7, Port: 443, Network: "tcp"}}, nil); err != nil {
+			if err := n.sync(nftConfig{ports: []Port{{InboundID: 7, Port: 443, Network: "tcp"}}}); err != nil {
 				t.Fatal(err)
 			}
 			if n.state.Table != legacyNftTable || strings.Contains(rec.scripts[1], nftTable) {
@@ -54,7 +54,7 @@ func TestNftIdentityRefusesAmbiguousOrUnreadableTables(t *testing.T) {
 				return runner(ctx, stdin, args...)
 			}
 			n := newNftCounters(t.TempDir())
-			if err := n.sync([]Port{{InboundID: 7, Port: 443, Network: "tcp"}}, nil); err == nil {
+			if err := n.sync(nftConfig{ports: []Port{{InboundID: 7, Port: 443, Network: "tcp"}}}); err == nil {
 				t.Fatal("unsafe table selection accepted")
 			}
 			if len(rec.scripts) != 0 {
@@ -77,7 +77,7 @@ func TestNftIdentityApplyFailureKeepsPreviousEpoch(t *testing.T) {
 	n := newNftCounters(t.TempDir())
 	n.state.Epoch = "previous-epoch"
 	before := n.state
-	if err := n.sync([]Port{{InboundID: 7, Port: 443, Network: "tcp"}}, nil); err == nil {
+	if err := n.sync(nftConfig{ports: []Port{{InboundID: 7, Port: 443, Network: "tcp"}}}); err == nil {
 		t.Fatal("apply failure was ignored")
 	}
 	if n.state != before {
@@ -88,7 +88,8 @@ func TestNftIdentityApplyFailureKeepsPreviousEpoch(t *testing.T) {
 func TestLegacyNftIdentityDoesNotResetCountersOnUpgrade(t *testing.T) {
 	rec := stubNft(t)
 	ports := []Port{{InboundID: 7, Port: 443, Network: "tcp"}}
-	script := strings.ReplaceAll(nftScript(expandPorts(ports), expandGuards(ports), nil, nil, nil), nftTable, legacyNftTable)
+	script, _ := nftScript(nftConfig{ports: ports})
+	script = strings.ReplaceAll(script, nftTable, legacyNftTable)
 	rec.scripts = []string{script}
 	dir := t.TempDir()
 	state := map[string]string{"signature": hashString(script), "epoch": "existing-epoch"}
@@ -100,7 +101,7 @@ func TestLegacyNftIdentityDoesNotResetCountersOnUpgrade(t *testing.T) {
 	if n.state.Table != legacyNftTable {
 		t.Fatalf("table = %q", n.state.Table)
 	}
-	if err := n.sync(ports, nil); err != nil {
+	if err := n.sync(nftConfig{ports: ports}); err != nil {
 		t.Fatal(err)
 	}
 	if n.state.Epoch != "existing-epoch" {

@@ -262,6 +262,8 @@ func chainTargetFromInbound(e Endpoint) (chainTarget, error) {
 		t.Protocol, t.UUID, t.Cipher = "vmess", in.Settings.UUID, "auto"
 	case ProtocolTrojan:
 		t.Protocol, t.Password = "trojan", in.Settings.Password
+	case ProtocolTsubasa:
+		return t, errors.New("Tsubasa 节点不能用作出站，请选其他节点")
 	case ProtocolShadowsocks:
 		if in.Security.Type == SecurityShadowTLS {
 			return t, errors.New("Xray 无法连接 ShadowTLS 节点，请改用 sing-box 内核")

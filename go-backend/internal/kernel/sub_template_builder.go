@@ -198,7 +198,7 @@ func (b TemplateBuilder) validate() error {
 			}
 			seen[r.Value] = true
 		case "domain", "domain_suffix":
-			if !validBuilderDomain(r.Value) {
+			if !validDomain(r.Value) {
 				return fmt.Errorf("第 %d 条规则请填写域名（不带协议、路径或通配符）", i+1)
 			}
 		case "domain_keyword":
@@ -241,7 +241,7 @@ func userGroupIcon(g TemplateBuilderGroup) string {
 	return builderGroupIcons[IconAuto]
 }
 
-func validBuilderDomain(s string) bool {
+func validDomain(s string) bool {
 	if len(s) == 0 || len(s) > 253 {
 		return false
 	}

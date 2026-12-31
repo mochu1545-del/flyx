@@ -155,6 +155,7 @@ var adapters = map[string]adapter{
 	"singbox": {versionArgs: []string{"version"}},
 	"snell":   {versionArgs: []string{"-v"}},
 	"mieru":   {versionArgs: []string{"version"}},
+	"tsubasa": {versionArgs: []string{"-version"}},
 	// realm runs the forwards of realm-engine tunnels.
 	"realm": {versionArgs: []string{"-v"}, fixFile: realmFixFile},
 }
@@ -189,6 +190,7 @@ var ipv6Sockets = func() bool {
 var (
 	safeNamePattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	safeVersionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,39}$`)
+	tsubasaPSKPattern  = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
 )
 
 func safeName(name string) bool {
@@ -208,6 +210,15 @@ func (r *ApplyRequest) validate() error {
 	if err := r.Download.validate(); err != nil {
 		return err
 	}
+	if r.Type == "tsubasa" {
+		if err := r.Download.validateTsubasa(r.Version); err != nil {
+			return err
+		}
+		if len(r.Args) != 0 || len(r.Extras) != 0 || len(r.Files) != 0 || len(r.GeoData) != 0 ||
+			len(r.UserMarks) != 0 || (r.Enabled && len(r.Processes) == 0) {
+			return fmt.Errorf("Tsubasa 仅支持按入站启动服务端进程")
+		}
+	}
 	extras := make(map[string]bool, len(r.Extras))
 	for _, e := range r.Extras {
 		if !safeName(e.Name) || !safeVersionPattern.MatchString(e.Version) || strings.Contains(e.Version, "..") {
@@ -226,6 +237,17 @@ func (r *ApplyRequest) validate() error {
 		seen[p.Name] = true
 		if p.Bin != "" && !extras[p.Bin] {
 			return fmt.Errorf("进程 %s 引用了未声明的程序 %s", p.Name, p.Bin)
+		}
+		if r.Type == "tsubasa" {
+			a := p.Args
+			if len(a) != 7 || a[0] != "-listen" || a[2] != "-upstream" || a[4] != "-transport=udp" ||
+				(a[5] != "-fec=true" && a[5] != "-fec=false") || a[6] != "-firewall=false" {
+				return fmt.Errorf("Tsubasa 进程 %s 的启动参数非法", p.Name)
+			}
+			if len(p.Env) != 1 || !tsubasaPSKPattern.MatchString(p.Env["TSUBASA_PASSWORD"]) {
+				return fmt.Errorf("Tsubasa 进程 %s 的环境变量非法", p.Name)
+			}
+			continue
 		}
 		for k, v := range p.Env {
 			if !allowedProcessEnvKeys[k] {
@@ -258,6 +280,9 @@ func (r *ApplyRequest) validatePorts() error {
 	for _, p := range r.Ports {
 		if p.Port < 1 || p.Port > 65535 || p.InboundID <= 0 {
 			return fmt.Errorf("非法端口: %d", p.Port)
+		}
+		if r.Type == "tsubasa" && (p.Network != "udp" || p.HopFrom != 0 || p.HopTo != 0) {
+			return fmt.Errorf("Tsubasa 仅支持固定 UDP 端口")
 		}
 		if p.HopFrom != 0 || p.HopTo != 0 {
 			if p.HopFrom < 1 || p.HopTo > 65535 || p.HopFrom >= p.HopTo || (p.Port >= p.HopFrom && p.Port <= p.HopTo) {

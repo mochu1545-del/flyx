@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"math/rand"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -51,6 +52,7 @@ var kernelStatusInterval = 60 * time.Second
 // kernelApplyLocks serializes renders and dispatches per kernel so two edits
 // in quick succession cannot reach the agent out of order.
 var kernelApplyLocks sync.Map
+var tsubasaPortLocks sync.Map
 
 func lockKernelApply(kernelID int64) func() {
 	v, _ := kernelApplyLocks.LoadOrStore(kernelID, &sync.Mutex{})
@@ -343,35 +345,10 @@ func (h *Handler) kernelInstall(w http.ResponseWriter, r *http.Request) {
 		response.WriteJSON(w, response.ErrDefault("暂不支持该内核"))
 		return
 	}
-	version := normalizeKernelVersion(req.Version)
-	if version == "" {
-		response.WriteJSON(w, response.ErrDefault("版本号格式错误"))
-		return
-	}
-	// Kernels with a closed version list (Snell) store the concrete version
-	// so the binary directory and protocol checks agree with what is pinned.
-	resolved, err := kernel.ResolveVersion(info, version)
+	version, err := resolveKernelVersionForInstall(r.Context(), info, req.Version)
 	if err != nil {
 		response.WriteJSON(w, response.ErrDefault(err.Error()))
 		return
-	}
-	if len(info.Versions) > 0 {
-		version = resolved
-	} else if info.Type == kernel.TypeSingbox && version == "latest" {
-		// The agent caches binaries by version. Send the release version so a
-		// previous install in the "latest" directory cannot mask an upgrade.
-		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-		tag, err := githubLatestTagAPI(ctx, info.ReleaseRepo, githubToken())
-		cancel()
-		if err != nil {
-			response.WriteJSON(w, response.ErrDefault(fmt.Sprintf("查询 sing-box 最新版本失败: %v", err)))
-			return
-		}
-		version = normalizeKernelVersion(tag)
-		if version == "" || version == "latest" {
-			response.WriteJSON(w, response.ErrDefault("sing-box 最新版本标签无效"))
-			return
-		}
 	}
 
 	now := time.Now().UnixMilli()
@@ -412,6 +389,49 @@ func (h *Handler) kernelInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.WriteJSON(w, response.OKEmpty())
+}
+
+func resolveKernelVersionForInstall(ctx context.Context, info kernel.Info, requested string) (string, error) {
+	requested = strings.TrimSpace(requested)
+	if info.Type == kernel.TypeTsubasa && requested != "" && !strings.EqualFold(requested, "latest") {
+		return kernel.ResolveVersion(info, requested)
+	}
+	version := normalizeKernelVersion(requested)
+	if version == "" {
+		return "", errors.New("版本号格式错误")
+	}
+	if len(info.Versions) > 0 {
+		return kernel.ResolveVersion(info, version)
+	}
+	if version != "latest" || (info.Type != kernel.TypeSingbox && info.Type != kernel.TypeTsubasa) {
+		return version, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	tag, err := githubLatestTagAPI(ctx, info.ReleaseRepo, githubToken())
+	if err != nil {
+		return "", fmt.Errorf("查询 %s 最新版本失败: %v", info.Name, err)
+	}
+	version = kernelReleaseVersion(info, tag)
+	if version == "" {
+		return "", fmt.Errorf("%s 最新版本标签无效", info.Name)
+	}
+	return version, nil
+}
+
+func kernelReleaseVersion(info kernel.Info, tag string) string {
+	if info.Type == kernel.TypeTsubasa {
+		version, err := kernel.ResolveVersion(info, tag)
+		if err != nil || tag != "v"+version {
+			return ""
+		}
+		return version
+	}
+	version := normalizeKernelVersion(tag)
+	if version == "latest" {
+		return ""
+	}
+	return version
 }
 
 // normalizeKernelVersion accepts "latest" or a dotted version, returning ""
@@ -706,6 +726,14 @@ func (h *Handler) inboundSave(w http.ResponseWriter, r *http.Request, update boo
 		}
 		// Keep secrets the client did not resend (the list hides PEM).
 		old, _ := inboundFromModel(row)
+		if old.Protocol == kernel.ProtocolTsubasa {
+			if strings.TrimSpace(req.Settings.TsubasaUpstream) == "" {
+				req.Settings.TsubasaUpstream = old.Settings.TsubasaUpstream
+			}
+			if req.Settings.Password == "" {
+				req.Settings.Password = old.Settings.Password
+			}
+		}
 		if old.Protocol == kernel.ProtocolShadowsocks && kernel.SS2022KeyLen(old.Settings.Method) > 0 {
 			method := strings.TrimSpace(req.Settings.Method)
 			if method == "" {
@@ -815,13 +843,31 @@ func (h *Handler) inboundSave(w http.ResponseWriter, r *http.Request, update boo
 		response.WriteJSON(w, response.ErrDefault(err.Error()))
 		return
 	}
+	var unlockPorts func()
+	var targetPort int
+	tsubasa := k.KernelType == kernel.TypeTsubasa && strings.EqualFold(strings.TrimSpace(in.Protocol), kernel.ProtocolTsubasa)
+	if tsubasa {
+		v, _ := tsubasaPortLocks.LoadOrStore(row.NodeID, &sync.Mutex{})
+		mu := v.(*sync.Mutex)
+		mu.Lock()
+		unlockPorts = sync.OnceFunc(mu.Unlock)
+		defer unlockPorts()
+		targetPort = localTsubasaPort(in.Settings.TsubasaUpstream)
+	}
 	if in.Port == 0 {
-		port, err := h.pickFreeInboundPort(row.NodeID, row.ID)
+		port, err := h.pickFreeInboundPort(row.NodeID, row.ID, targetPort)
 		if err != nil {
 			response.WriteJSON(w, response.ErrDefault(err.Error()))
 			return
 		}
 		in.Port = port
+	}
+	if tsubasa && strings.TrimSpace(in.Settings.TsubasaUpstream) == "" {
+		in.Settings.TsubasaUpstream, err = h.pickTsubasaUpstream(row.NodeID, in.Port)
+		if err != nil {
+			response.WriteJSON(w, response.ErrDefault(err.Error()))
+			return
+		}
 	}
 	if err := kernel.Normalize(k.KernelType, &in); err != nil {
 		response.WriteJSON(w, response.ErrDefault(err.Error()))
@@ -918,6 +964,9 @@ func (h *Handler) inboundSave(w http.ResponseWriter, r *http.Request, update boo
 	} else {
 		err = h.repo.CreateNodeInbound(&row)
 	}
+	if unlockPorts != nil {
+		unlockPorts()
+	}
 	if err != nil {
 		response.WriteJSON(w, response.Err(-2, err.Error()))
 		return
@@ -939,11 +988,15 @@ func (h *Handler) inboundSave(w http.ResponseWriter, r *http.Request, update boo
 		warnings = append(warnings, h.applyChainReferrers(row.ID)...)
 	}
 	warnings = append(warnings, h.applyChangedTargets(prevTargets, row)...)
+	data := map[string]interface{}{"id": row.ID}
+	if tsubasa {
+		data["tsubasaUpstream"] = in.Settings.TsubasaUpstream
+	}
 	if len(warnings) > 0 {
-		response.WriteJSON(w, response.R{Code: 0, Msg: "已保存，但" + strings.Join(warnings, "；"), TS: now, Data: map[string]interface{}{"id": row.ID}})
+		response.WriteJSON(w, response.R{Code: 0, Msg: "已保存，但" + strings.Join(warnings, "；"), TS: now, Data: data})
 		return
 	}
-	response.WriteJSON(w, response.OK(map[string]interface{}{"id": row.ID}))
+	response.WriteJSON(w, response.OK(data))
 }
 
 func boolToInt(b bool) int {
@@ -1007,7 +1060,19 @@ func parseInboundPortCandidates(spec string) []int {
 	return out
 }
 
-func (h *Handler) inboundOccupiedPortSet(nodeID, excludeInboundID int64) (map[int]bool, error) {
+func localTsubasaPort(target string) int {
+	if target == "" {
+		return 0
+	}
+	host, rawPort, err := net.SplitHostPort(strings.TrimSpace(target))
+	if err != nil || (!isLoopbackListen(host) && !strings.EqualFold(strings.TrimSuffix(host, "."), "localhost")) {
+		return 0
+	}
+	port, _ := strconv.Atoi(rawPort)
+	return port
+}
+
+func (h *Handler) portsExcludedFromAutoSelection(nodeID, excludeInboundID int64) (map[int]bool, error) {
 	occupied, err := h.repo.GetUsedPortsOnNodeExcludingInbound(nodeID, excludeInboundID)
 	if err != nil {
 		return nil, err
@@ -1021,6 +1086,9 @@ func (h *Handler) inboundOccupiedPortSet(nodeID, excludeInboundID int64) (map[in
 			continue
 		}
 		if in, err := inboundFromModel(row); err == nil {
+			if port := localTsubasaPort(in.Settings.TsubasaUpstream); port > 0 {
+				occupied[port] = true
+			}
 			if bp := in.Settings.BackendPort; bp > 0 {
 				occupied[bp] = true
 			}
@@ -1034,7 +1102,30 @@ func (h *Handler) inboundOccupiedPortSet(nodeID, excludeInboundID int64) (map[in
 	return occupied, nil
 }
 
-func (h *Handler) pickFreeInboundPort(nodeID, excludeInboundID int64) (int, error) {
+func (h *Handler) pickTsubasaUpstream(nodeID int64, listenPort int) (string, error) {
+	occupied, err := h.portsExcludedFromAutoSelection(nodeID, 0)
+	if err != nil {
+		return "", err
+	}
+	occupied[listenPort] = true
+	exclude := make([]int, 0, len(occupied))
+	for port := range occupied {
+		exclude = append(exclude, port)
+	}
+	res, err := h.sendNodeCommand(nodeID, "KernelPickUDPPort", map[string][]int{"exclude": exclude}, false, false)
+	if err != nil {
+		return "", fmt.Errorf("自动分配 Tsubasa UDP 目标失败，请确认节点在线并升级 Agent，或手动填写目标: %w", err)
+	}
+	var picked struct {
+		Port int `json:"port"`
+	}
+	if remarshal(res.Data, &picked) != nil || picked.Port < 1 || picked.Port > 65535 || occupied[picked.Port] {
+		return "", errors.New("节点返回的 Tsubasa UDP 目标端口无效或已占用，请重试或手动填写目标")
+	}
+	return fmt.Sprintf("127.0.0.1:%d", picked.Port), nil
+}
+
+func (h *Handler) pickFreeInboundPort(nodeID, excludeInboundID int64, extraForbidden ...int) (int, error) {
 	spec, err := h.repo.GetNodePortRange(nodeID)
 	if err != nil {
 		return 0, err
@@ -1053,9 +1144,14 @@ func (h *Handler) pickFreeInboundPort(nodeID, excludeInboundID int64) (int, erro
 		}
 	}
 
-	occupied, err := h.inboundOccupiedPortSet(nodeID, excludeInboundID)
+	occupied, err := h.portsExcludedFromAutoSelection(nodeID, excludeInboundID)
 	if err != nil {
 		return 0, err
+	}
+	for _, port := range extraForbidden {
+		if port > 0 {
+			occupied[port] = true
+		}
 	}
 
 	var high, low []int
@@ -1767,7 +1863,7 @@ func kernelReleaseVersions(info kernel.Info) ([]kernelVersionItem, error) {
 		return kernelVersionCache.items[info.Type], nil
 	}
 	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Get(fmt.Sprintf("%s/repos/%s/releases?per_page=30", githubAPIBase, info.ReleaseRepo))
+	resp, err := client.Get(fmt.Sprintf("%s/repos/%s/releases?per_page=30", ghMirrorBases.api, info.ReleaseRepo))
 	if err != nil {
 		return nil, fmt.Errorf("获取版本列表失败: %v", err)
 	}
@@ -1781,11 +1877,11 @@ func kernelReleaseVersions(info kernel.Info) ([]kernelVersionItem, error) {
 	}
 	out := make([]kernelVersionItem, 0, len(releases))
 	for _, r := range releases {
-		if r.Draft {
+		if r.Draft || (info.Type == kernel.TypeTsubasa && r.Prerelease) {
 			continue
 		}
-		v := normalizeKernelVersion(r.TagName)
-		if v == "" || v == "latest" {
+		v := kernelReleaseVersion(info, r.TagName)
+		if v == "" {
 			continue
 		}
 		out = append(out, kernelVersionItem{Version: v, Prerelease: r.Prerelease, PublishedAt: r.PublishedAt})

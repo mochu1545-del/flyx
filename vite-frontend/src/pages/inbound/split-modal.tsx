@@ -4,7 +4,7 @@ import type { SplitRuleForm } from "./split-rules";
 import { useState } from "react";
 import toast from "react-hot-toast";
 
-import { splitFormFromItem, splitPayload } from "./presets";
+import { isProxyInbound, splitFormFromItem, splitPayload } from "./presets";
 import { DROP_NOTICE, savedDespiteDrop } from "./save-recovery";
 import { ruleFromTarget, ruleTarget, SplitRulesEditor } from "./split-rules";
 import { TargetButton, TargetPicker } from "./target-picker";
@@ -92,9 +92,7 @@ function SplitForm({
   // Which picker is open: the default exit or rule i.
   const [picking, setPicking] = useState<"default" | number | null>(null);
 
-  // Any other inbound can carry this one's traffic; the backend rejects
-  // loops and protocols the kernel cannot dial.
-  const targets = inbounds.filter((i) => i.id !== item.id);
+  const targets = inbounds.filter((i) => i.id !== item.id && isProxyInbound(i));
   const defaultBlock = outboundId === "block";
   const outboundMissing =
     outboundId !== "" &&

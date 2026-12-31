@@ -13,6 +13,8 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   Copy,
+  Eye,
+  EyeOff,
   LayoutGrid,
   List,
   Table2,
@@ -51,7 +53,7 @@ import {
   ViewModeSwitch,
   type FilterPillItem,
 } from "@/components/page-kit";
-import { useI18n } from "@/i18n";
+import { t, useI18n } from "@/i18n";
 import { useLocalStorageState } from "@/hooks/use-local-storage-state";
 import {
   markPageCached,
@@ -87,12 +89,14 @@ import { nodeRegionLabel } from "@/pages/node/region";
 import { RelayModal } from "@/pages/inbound/relay-modal";
 import { RemoteSourcesSection } from "@/pages/inbound/sources";
 import { ShareModal, copyText } from "@/pages/inbound/share";
+import { tsubasaClientCommand } from "@/pages/inbound/tsubasa";
 import { TagChips, TagsModal, collectTags } from "@/pages/inbound/tags";
 import {
   type InboundForm,
   KERNEL_LABELS,
   describeInbound,
   emptyForm,
+  isProxyInbound,
   kernelStatusText,
   formFromItem,
 } from "@/pages/inbound/presets";
@@ -169,6 +173,16 @@ const CONFIRM_TEXT: Record<
 function detailRows(item: InboundApiItem): Array<[string, string]> {
   const host = item.shareAddress || item.shareHost || item.nodeServerIp;
 
+  if (item.protocol === "tsubasa") {
+    return [
+      [t("客户端入口地址"), host],
+      [t("端口"), String(item.sharePort || item.port)],
+      [t("UDP 目标"), item.settings.tsubasaUpstream ?? ""],
+      ["FEC", t(item.settings.tsubasaFec === false ? "未开启" : "已开启")],
+      ["TSUBASA_PASSWORD", item.settings.password ?? ""],
+    ];
+  }
+
   if (item.importedParams) {
     return [
       ["地址", host],
@@ -190,7 +204,7 @@ function detailRows(item: InboundApiItem): Array<[string, string]> {
     rows.push(["端口复用", `SNI 分流 → 127.0.0.1:${item.muxPort}`]);
   }
   const s = item.settings;
-  const t = item.transport;
+  const transport = item.transport;
   const sec = item.security;
 
   if (s.uuid) rows.push(["UUID", s.uuid]);
@@ -209,10 +223,10 @@ function detailRows(item: InboundApiItem): Array<[string, string]> {
   if (s.masquerade) rows.push(["伪装网站", s.masquerade]);
   if (s.obfsPassword) rows.push(["Salamander 混淆密码", s.obfsPassword]);
   if (s.portHopping) rows.push(["端口跳跃", `${s.portHopping}（UDP）`]);
-  if (t.path) rows.push(["路径", t.path]);
-  if (t.host) rows.push(["Host", t.host]);
-  if (t.serviceName) rows.push(["serviceName", t.serviceName]);
-  if (t.mode) rows.push(["XHTTP 模式", t.mode]);
+  if (transport.path) rows.push(["路径", transport.path]);
+  if (transport.host) rows.push(["Host", transport.host]);
+  if (transport.serviceName) rows.push(["serviceName", transport.serviceName]);
+  if (transport.mode) rows.push(["XHTTP 模式", transport.mode]);
   if (sec.sni) {
     rows.push([
       sec.type === "shadowtls" ? "ShadowTLS 伪装网站" : "SNI",
@@ -240,6 +254,60 @@ function detailRows(item: InboundApiItem): Array<[string, string]> {
   }
 
   return rows;
+}
+
+function TsubasaPassword({ value }: { value: string }) {
+  const { t } = useI18n();
+  const [visible, setVisible] = useState(false);
+
+  return (
+    <>
+      <span className="break-all">{visible ? value : "••••••••••••"}</span>
+      <Button
+        isIconOnly
+        aria-label={visible ? t("隐藏密码") : t("显示密码")}
+        size="sm"
+        variant="light"
+        onPress={() => setVisible((v) => !v)}
+      >
+        {visible ? <EyeOff size={15} /> : <Eye size={15} />}
+      </Button>
+    </>
+  );
+}
+
+function TsubasaClient({ item }: { item: InboundApiItem }) {
+  const { t } = useI18n();
+  const command = tsubasaClientCommand(item);
+
+  if (!command) {
+    return (
+      <p className="text-sm text-warning">
+        {t("无法生成命令，请编辑入站并检查客户端入口地址与端口。")}
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-default-600">
+        {t(
+          "在客户端单独设置环境变量 TSUBASA_PASSWORD，然后运行以下命令。将 WireGuard 等应用的 UDP 目标改为 127.0.0.1:15301。",
+        )}
+      </p>
+      <pre className="whitespace-pre-wrap break-all rounded-xl bg-default-100 p-3 font-mono text-xs select-all">
+        {command}
+      </pre>
+      <Button
+        color="primary"
+        size="sm"
+        startContent={<Copy className="h-4 w-4" />}
+        onPress={() => copyText(command, t("已复制"))}
+      >
+        {t("复制命令")}
+      </Button>
+    </div>
+  );
 }
 
 /** Servers first, then hand-imported nodes, then each remote source. */
@@ -693,6 +761,9 @@ export default function InboundPage() {
   const openTags = (item: InboundApiItem) =>
     setTagTarget({ ids: [item.id], tags: item.tags ?? [], title: item.name });
 
+  const openClient = (item: InboundApiItem) =>
+    isProxyInbound(item) ? setSharing(item) : setDetails(item);
+
   const openEdit = (item: InboundApiItem) => {
     setFormInitial(formFromItem(item));
     setFormOpen(true);
@@ -1110,12 +1181,14 @@ export default function InboundPage() {
           role="presentation"
           onClick={(e) => e.stopPropagation()}
         >
-          <Button size="sm" variant="light" onPress={() => setSharing(item)}>
-            {tr("分享")}
+          <Button size="sm" variant="light" onPress={() => openClient(item)}>
+            {tr(isProxyInbound(item) ? "分享" : "客户端")}
           </Button>
-          <Button size="sm" variant="light" onPress={() => setRelaying(item)}>
-            {tr("中转")}
-          </Button>
+          {isProxyInbound(item) && (
+            <Button size="sm" variant="light" onPress={() => setRelaying(item)}>
+              {tr("中转")}
+            </Button>
+          )}
         </div>
         <div
           className={`shrink-0 ${selectMode ? "hidden" : ""}`}
@@ -1163,7 +1236,7 @@ export default function InboundPage() {
     probingIds,
     onToggleSelect: toggleSelect,
     onOpenSheet: setSheetFor,
-    onShare: setSharing,
+    onShare: openClient,
     onRelay: setRelaying,
     onToggleEnabled: handleToggle,
     onProbeOne: probeOne,
@@ -1626,32 +1699,37 @@ export default function InboundPage() {
               ]
             : sheetItem
               ? [
-                  {
-                    key: "share",
-                    label: tr("分享"),
-                    color: "primary" as const,
-                    onPress: () => setSharing(sheetItem),
-                  },
-                  {
-                    key: "relay",
-                    label: tr("中转"),
-                    color: "secondary" as const,
-                    onPress: () => setRelaying(sheetItem),
-                  },
-                  ...(sheetItem.kernelType === "snell" ||
-                  sheetItem.kernelType === "mieru"
-                    ? []
-                    : [
+                  ...(isProxyInbound(sheetItem)
+                    ? [
+                        {
+                          key: "share",
+                          label: tr("分享"),
+                          color: "primary" as const,
+                          onPress: () => setSharing(sheetItem),
+                        },
+                        {
+                          key: "relay",
+                          label: tr("中转"),
+                          color: "secondary" as const,
+                          onPress: () => setRelaying(sheetItem),
+                        },
+                      ]
+                    : []),
+                  ...(isProxyInbound(sheetItem) &&
+                  sheetItem.kernelType !== "snell" &&
+                  sheetItem.kernelType !== "mieru"
+                    ? [
                         {
                           key: "split",
                           label: tr("出站"),
                           color: "success" as const,
                           onPress: () => setSplitting(sheetItem),
                         },
-                      ]),
+                      ]
+                    : []),
                   {
                     key: "details",
-                    label: tr("参数"),
+                    label: tr(isProxyInbound(sheetItem) ? "参数" : "客户端"),
                     onPress: () => setDetails(sheetItem),
                   },
                   {
@@ -1809,7 +1887,11 @@ export default function InboundPage() {
               <ModalHeader closable className="flex flex-col gap-1">
                 <h2 className="text-lg font-bold">{details?.name}</h2>
                 <p className="text-small text-default-500">
-                  手动配置客户端时使用；一般直接用“分享”或订阅导入即可
+                  {details?.protocol === "tsubasa"
+                    ? tr(
+                        "请确认服务正监听下方的 UDP 目标地址。客户端需单独安装同版本的 tsubasa-client。",
+                      )
+                    : "手动配置客户端时使用；一般直接用“分享”或订阅导入即可"}
                 </p>
               </ModalHeader>
               <ModalBody>
@@ -1824,15 +1906,19 @@ export default function InboundPage() {
                           {k}
                         </span>
                         <div className="flex items-center gap-1 min-w-0">
-                          <span className="text-sm tabular-nums break-all text-right">
-                            {v}
-                          </span>
+                          {k === "TSUBASA_PASSWORD" ? (
+                            <TsubasaPassword key={details.id} value={v} />
+                          ) : (
+                            <span className="text-sm tabular-nums break-all text-right">
+                              {v}
+                            </span>
+                          )}
                           <Button
                             isIconOnly
                             aria-label={`复制${k}`}
                             size="sm"
                             variant="light"
-                            onPress={() => copyText(v)}
+                            onPress={() => copyText(v, tr("已复制"))}
                           >
                             <Copy className="w-3.5 h-3.5" />
                           </Button>
@@ -1840,6 +1926,9 @@ export default function InboundPage() {
                       </div>
                     ))}
                 </div>
+                {details?.protocol === "tsubasa" && (
+                  <TsubasaClient item={details} />
+                )}
               </ModalBody>
             </>
           )}
@@ -1873,9 +1962,14 @@ export default function InboundPage() {
                     </span>
                   </p>
                   <p className="text-small text-default-500">
-                    {confirm.item.external && confirm.action === "delete"
-                      ? "只删除面板里的记录和相关中转，原服务器上的节点不受影响。"
-                      : CONFIRM_TEXT[confirm.action].body}
+                    {confirm.item.protocol === "tsubasa" &&
+                    confirm.action === "regenerate"
+                      ? tr(
+                          "将重新生成密码。请更新客户端的 TSUBASA_PASSWORD 并重启客户端。",
+                        )
+                      : confirm.item.external && confirm.action === "delete"
+                        ? "只删除面板里的记录和相关中转，原服务器上的节点不受影响。"
+                        : CONFIRM_TEXT[confirm.action].body}
                   </p>
                 </ModalBody>
                 <ModalFooter>

@@ -164,7 +164,8 @@ func (s *reachProbeStore) replaceRound(results map[int64]reachProbe, all bool, s
 // builtNode reports a built inbound's node server IP and whether its node is
 // online with the kernel running.
 func reachProbeHost(row *model.NodeInbound, builtNode func(row *model.NodeInbound) (ip string, live bool)) string {
-	if row.Protocol == kernel.ProtocolHysteria2 || row.Protocol == kernel.ProtocolTUIC || row.Protocol == kernel.ProtocolWireGuard {
+	switch row.Protocol {
+	case kernel.ProtocolHysteria2, kernel.ProtocolTUIC, kernel.ProtocolWireGuard, kernel.ProtocolTsubasa:
 		return ""
 	}
 	if row.Protocol == kernel.ProtocolMieru {

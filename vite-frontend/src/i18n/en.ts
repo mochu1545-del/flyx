@@ -379,8 +379,8 @@ export const EN_DICT: Record<string, string> = {
   // ─── Servers / Node Hub ─────────────────────────────────────────────
   "装了 agent 的服务器：实时状态、监控和管理都在这里":
     "Managed servers running the agent: live status, monitoring, and control",
-  "服务器上安装的 Xray / sing-box / Snell / Mieru 等内核，节点（入站）跑在内核上":
-    "Proxy kernels (Xray / sing-box / Snell / Mieru) installed on servers to run nodes",
+  "管理服务器上的 Xray、sing-box、Snell、Mieru 和 Tsubasa 内核":
+    "Manage Xray, sing-box, Snell, Mieru, and Tsubasa on your servers",
   内核: "Kernels",
   "装了 agent 的机器：搭建节点和中转、看状态和监控":
     "Servers with agent installed: build nodes, relays, and view monitoring",
@@ -412,6 +412,71 @@ export const EN_DICT: Record<string, string> = {
   检测节点连通性: "Probe connectivity",
   导入节点: "Import Nodes",
   新建入站: "New Inbound",
+  编辑入站: "Edit inbound",
+  保存并下发: "Save and deploy",
+  创建并下发: "Create and deploy",
+  已保存并下发: "Saved and deployed",
+  已创建并下发: "Created and deployed",
+  请输入名称: "Enter a name",
+  该服务器还没有安装所选内核:
+    "Install the selected kernel on this server first",
+  "该服务器还没有安装 {kernel}": "{kernel} is not installed on this server",
+  去安装: "Install",
+  "留空在 {range} 内随机": "Random port in {range} if blank",
+  留空随机: "Random port if blank",
+  留空自动生成: "Generate automatically if blank",
+  "端口必须在 1-65535 之间": "Port must be between 1 and 65535",
+  "请先在服务器设置 IPv4 地址": "Set an IPv4 address on the server first",
+  "请先在服务器设置 IPv6 地址": "Set an IPv6 address on the server first",
+  "客户端需单独运行 tsubasa-client，不支持代理订阅。":
+    "Run tsubasa-client separately on the client device. Proxy subscriptions are unsupported.",
+  "UDP 目标": "UDP target",
+  "UDP 目标（可选）": "UDP target (optional)",
+  "留空自动分配本机空闲 UDP 端口": "Leave blank for a free local UDP port",
+  "留空保留原 UDP 目标": "Leave blank to keep the current UDP target",
+  "如需更换目标，请填写新的 UDP 服务地址和端口。":
+    "To change the target, enter the new UDP service address and port.",
+  "已有服务填实际地址。留空后需让服务监听分配的端口。":
+    "Enter the address of an existing service. If left blank, configure your service to listen on the assigned port.",
+  "UDP 目标已分配为 {target}，请让本机服务监听此端口。":
+    "Assigned UDP target {target}. Configure the local service to listen on this port.",
+  "请输入有效的 UDP 目标地址和端口，例如 127.0.0.1:51820":
+    "Enter a valid UDP target and port, such as 127.0.0.1:51820",
+  "密码须为 16 至 128 位，只能使用英文字母、数字、下划线和连字符":
+    "Use 16 to 128 characters from A-Z, a-z, 0-9, underscores and hyphens.",
+  "前向纠错（FEC），两端设置需一致":
+    "Forward error correction (FEC). Use the same setting on both ends.",
+  高级设置: "Advanced settings",
+  密码自动生成: "Auto-generated password",
+  密码已设置: "Password set",
+  "FEC 已开启": "FEC on",
+  "FEC 已关闭": "FEC off",
+  监听地址: "Listen address",
+  "默认 :: 监听所有地址": "The default :: listens on all addresses",
+  "如果公网 UDP 端口不同，请填写映射后的端口。":
+    "If the public UDP port differs, enter the mapped port.",
+  "客户端入口端口（可选）": "Client endpoint port (optional)",
+  "客户端入口端口必须在 1-65535 之间":
+    "Client endpoint port must be between 1 and 65535",
+  与监听端口一致: "Same as listen port",
+  客户端入口地址: "Client endpoint",
+  "自动（服务器默认地址）": "Auto (server default)",
+  "自定义域名 / IP": "Custom domain or IP",
+  自定义分享地址: "Custom address",
+  "域名或 IP，不含端口": "Domain or IP without a port",
+  "请输入有效的客户端入口域名或 IP":
+    "Enter a valid domain or IP for the client endpoint",
+  "客户端命令使用此地址连接服务器。":
+    "The client command connects to this address.",
+  客户端: "Client",
+  "请确认服务正监听下方的 UDP 目标地址。客户端需单独安装同版本的 tsubasa-client。":
+    "Make sure your service is listening on the UDP target below. Install the matching version of tsubasa-client on the client device.",
+  "无法生成命令，请编辑入站并检查客户端入口地址与端口。":
+    "Cannot generate a command. Edit the inbound and check the client endpoint and port.",
+  "在客户端单独设置环境变量 TSUBASA_PASSWORD，然后运行以下命令。将 WireGuard 等应用的 UDP 目标改为 127.0.0.1:15301。":
+    "Set the TSUBASA_PASSWORD environment variable separately on the client, then run this command. Point your UDP app, such as WireGuard, to 127.0.0.1:15301.",
+  "将重新生成密码。请更新客户端的 TSUBASA_PASSWORD 并重启客户端。":
+    "This generates a new password. Update TSUBASA_PASSWORD and restart the client.",
   "搜索名称、服务器、协议、端口、标签":
     "Search name, server, protocol, port, tag",
   按服务器筛选: "Filter by server",
@@ -757,8 +822,20 @@ export const EN_DICT: Record<string, string> = {
   即将支持: "Coming Soon",
   "官方渠道不提供校验文件，仅开放已核对 SHA256 的版本":
     "Official channel does not publish checksums; only pre-verified SHA256 builds are listed",
+  "仅支持 Linux amd64 / arm64 服务端。请先升级 flyx-agent。PolyForm Noncommercial 1.0.0 许可，商用需另行授权。":
+    "Linux amd64 / arm64 servers only. Upgrade flyx-agent first. The PolyForm Noncommercial 1.0.0 license requires separate permission for commercial use.",
+  "Tsubasa 已安装，启用入站后启动服务":
+    "Tsubasa installed. The server starts when you enable an inbound.",
+  "请修补 Linux 内核漏洞 CVE-2026-157840。启用入站且 nftables 可用时，Agent 才会尝试临时缓解。":
+    "Patch the Linux kernel for CVE-2026-157840. The agent attempts temporary mitigation only with an enabled inbound and nftables available.",
   版本: "Version",
   "测试版 · 只接受 v6 客户端 · 无 armv7": "Beta · v6 clients only · no armv7",
+  "正在获取版本列表…": "Loading versions…",
+  暂无可选的稳定版: "No stable releases available",
+  "{error}，可选择“手动输入…”并填写 314.03。":
+    '{error}. Choose "Enter manually…" and enter 314.03.',
+  "推荐使用最新版，旧版可能缺少安全修复。":
+    "We recommend the latest release. Older versions may lack security fixes.",
   "最新版出问题时可以选旧版本；预发布版不建议使用":
     "Pick an older version if latest has issues; pre-releases are not recommended",
   "最新版（latest）": "Latest (latest)",

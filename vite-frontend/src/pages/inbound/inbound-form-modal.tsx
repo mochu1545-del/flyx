@@ -33,8 +33,10 @@ import {
 } from "./presets";
 import { DROP_NOTICE, savedDespiteDrop } from "./save-recovery";
 import { OutboundIPSelect } from "./outbound-ip-select";
+import { validTsubasaHost, validTsubasaUpstream } from "./tsubasa";
 
 import { createInbound, updateInbound } from "@/api";
+import { useI18n } from "@/i18n";
 import { Button } from "@/shadcn-bridge/heroui/button";
 import { Input, Textarea } from "@/shadcn-bridge/heroui/input";
 import {
@@ -145,15 +147,17 @@ export function InboundFormModal({
   onSaved,
   onInstallKernel,
 }: Props) {
+  const { t } = useI18n();
   const [form, setForm] = useState<InboundForm>(initial);
   const [initialKey, setInitialKey] = useState(initial);
   const [saving, setSaving] = useState(false);
-  // New inbounds show only the essentials; editing opens the details.
   const advancedOpen = (f: InboundForm) =>
-    Boolean(f.id) || f.outboundIpStrategy !== "auto";
+    f.protocol !== "tsubasa" &&
+    (Boolean(f.id) || f.outboundIpStrategy !== "auto");
   const [showAdvanced, setShowAdvanced] = useState(() => advancedOpen(initial));
   const [showAllPresets, setShowAllPresets] = useState(false);
   const isEdit = Boolean(initial.id);
+  const isTsubasa = form.protocol === "tsubasa";
   const selectedNode = nodes.find((node) => String(node.id) === form.nodeId);
   const selectedNodePortRange = String(selectedNode?.port ?? "").trim();
   const enteredPort = form.port.trim() ? Number(form.port) : NaN;
@@ -302,28 +306,51 @@ export function InboundFormModal({
   };
 
   const validate = (): string | null => {
-    if (!form.nodeId) return "请选择服务器";
-    if (!installedKernel) return "该服务器还没有安装所选内核";
-    if (!form.name.trim()) return "请输入名称";
+    if (!form.nodeId) return t("请选择服务器");
+    if (!installedKernel) return t("该服务器还没有安装所选内核");
+    if (!form.name.trim()) return t("请输入名称");
+    if (
+      isTsubasa &&
+      form.shareAddressMode === "custom" &&
+      !validTsubasaHost(form.shareHost.trim())
+    )
+      return t("请输入有效的客户端入口域名或 IP");
     if (form.shareAddressMode === "custom" && !form.shareHost.trim())
       return "请输入自定义分享地址";
     if (form.shareAddressMode === "ipv4" && !shareV4)
-      return "请先在服务器设置 IPv4 地址";
+      return t("请先在服务器设置 IPv4 地址");
     if (form.shareAddressMode === "ipv6" && !shareV6)
-      return "请先在服务器设置 IPv6 地址";
+      return t("请先在服务器设置 IPv6 地址");
     if (form.port.trim()) {
       const port = Number(form.port);
 
       if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        return "端口必须在 1-65535 之间";
+        return t("端口必须在 1-65535 之间");
       }
     }
     if (form.sharePort.trim()) {
       const sp = Number(form.sharePort);
 
       if (!Number.isInteger(sp) || sp < 1 || sp > 65535) {
-        return "分享端口必须在 1-65535 之间";
+        return isTsubasa
+          ? t("客户端入口端口必须在 1-65535 之间")
+          : "分享端口必须在 1-65535 之间";
       }
+    }
+    if (isTsubasa) {
+      if (
+        form.tsubasaUpstream.trim() &&
+        !validTsubasaUpstream(form.tsubasaUpstream)
+      ) {
+        return t("请输入有效的 UDP 目标地址和端口，例如 127.0.0.1:51820");
+      }
+      if (form.password && !/^[a-zA-Z0-9_-]{16,128}$/.test(form.password)) {
+        return t(
+          "密码须为 16 至 128 位，只能使用英文字母、数字、下划线和连字符",
+        );
+      }
+
+      return null;
     }
     if (
       form.securityType === "tls" &&
@@ -428,14 +455,30 @@ export function InboundFormModal({
 
           return;
         }
-        toast.error(res.msg || "保存失败");
+        toast.error(res.msg || t("保存失败"));
 
         return;
       }
+      const assignedTarget =
+        isTsubasa &&
+        !isEdit &&
+        !form.tsubasaUpstream.trim() &&
+        res.data?.tsubasaUpstream;
+      const notice = assignedTarget
+        ? t("UDP 目标已分配为 {target}，请让本机服务监听此端口。", {
+            target: assignedTarget,
+          })
+        : "";
+
       if (res.msg && res.msg !== "操作成功") {
-        toast(res.msg, { icon: "⚠️", duration: 6000 });
+        toast(notice ? `${res.msg}\n${notice}` : res.msg, {
+          icon: "⚠️",
+          duration: 6000,
+        });
+      } else if (notice) {
+        toast.success(notice, { duration: 8000 });
       } else {
-        toast.success(isEdit ? "已保存并下发" : "已创建并下发");
+        toast.success(t(isEdit ? "已保存并下发" : "已创建并下发"));
       }
       onOpenChange(false);
       onSaved();
@@ -462,7 +505,7 @@ export function InboundFormModal({
           <>
             <ModalHeader>
               <h2 className="text-base font-semibold">
-                {isEdit ? "编辑入站" : "新建入站"}
+                {t(isEdit ? "编辑入站" : "新建入站")}
               </h2>
             </ModalHeader>
             <ModalBody>
@@ -470,8 +513,8 @@ export function InboundFormModal({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Select
                     isDisabled={isEdit}
-                    label="服务器"
-                    placeholder="选择服务器"
+                    label={t("服务器")}
+                    placeholder={t("选择服务器")}
                     selectedKeys={form.nodeId ? [form.nodeId] : []}
                     onSelectionChange={(keys) =>
                       set("nodeId", String(Array.from(keys)[0] ?? ""))
@@ -490,7 +533,7 @@ export function InboundFormModal({
                   </Select>
                   <Select
                     isDisabled={isEdit}
-                    label="内核"
+                    label={t("内核")}
                     selectedKeys={[form.kernelType]}
                     onSelectionChange={(keys) =>
                       changeKernel(String(Array.from(keys)[0] ?? "xray"))
@@ -507,7 +550,9 @@ export function InboundFormModal({
                 {form.nodeId && !installedKernel && (
                   <div className="flex items-center justify-between gap-3 rounded-lg bg-warning/10 px-3 py-2 text-sm">
                     <span className="text-warning-700 dark:text-warning-400">
-                      该服务器还没有安装 {kernelInfo?.name ?? form.kernelType}
+                      {t("该服务器还没有安装 {kernel}", {
+                        kernel: kernelInfo?.name ?? form.kernelType,
+                      })}
                     </span>
                     <Button
                       color="warning"
@@ -517,12 +562,12 @@ export function InboundFormModal({
                         onInstallKernel(Number(form.nodeId), form.kernelType)
                       }
                     >
-                      去安装
+                      {t("去安装")}
                     </Button>
                   </div>
                 )}
 
-                {!isEdit && (
+                {!isEdit && !isTsubasa && (
                   <div>
                     <p className="mb-1.5 text-sm text-default-600">模板</p>
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -581,18 +626,22 @@ export function InboundFormModal({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Input
-                    label="名称"
-                    placeholder="例如：东京-Reality"
+                    label={t("名称")}
+                    placeholder={
+                      isTsubasa ? "Tsubasa (UDP)" : "例如：东京-Reality"
+                    }
                     value={form.name}
                     variant="bordered"
                     onChange={(e) => set("name", e.target.value)}
                   />
                   <Input
-                    label="端口"
+                    label={t("端口")}
                     placeholder={
                       selectedNodePortRange
-                        ? `留空在 ${selectedNodePortRange} 内随机`
-                        : "留空随机"
+                        ? t("留空在 {range} 内随机", {
+                            range: selectedNodePortRange,
+                          })
+                        : t("留空随机")
                     }
                     type="number"
                     value={form.port}
@@ -607,6 +656,31 @@ export function InboundFormModal({
                   </p>
                 )}
 
+                {isTsubasa && (
+                  <div className="space-y-2">
+                    <Input
+                      description={
+                        isEdit
+                          ? t("如需更换目标，请填写新的 UDP 服务地址和端口。")
+                          : t(
+                              "已有服务填实际地址。留空后需让服务监听分配的端口。",
+                            )
+                      }
+                      label={t("UDP 目标（可选）")}
+                      placeholder={t(
+                        isEdit
+                          ? "留空保留原 UDP 目标"
+                          : "留空自动分配本机空闲 UDP 端口",
+                      )}
+                      value={form.tsubasaUpstream}
+                      variant="bordered"
+                      onChange={(e) => set("tsubasaUpstream", e.target.value)}
+                    />
+                    <p className="text-xs text-default-500">
+                      {t("客户端需单独运行 tsubasa-client，不支持代理订阅。")}
+                    </p>
+                  </div>
+                )}
                 {(form.protocol === "socks" || form.protocol === "http") && (
                   <p className="text-xs text-warning">
                     {PROTOCOL_LABELS[form.protocol]}
@@ -769,14 +843,51 @@ export function InboundFormModal({
                   <ChevronRight
                     className={`h-4 w-4 transition-transform ${showAdvanced ? "rotate-90" : ""}`}
                   />
-                  高级设置
-                  {!showAdvanced && (
+                  {t("高级设置")}
+                  {isTsubasa && !showAdvanced && (
+                    <span className="ml-1 whitespace-normal text-left text-xs">
+                      {t(
+                        isEdit || form.password ? "密码已设置" : "密码自动生成",
+                      )}{" "}
+                      · {t(form.tsubasaFec ? "FEC 已开启" : "FEC 已关闭")}
+                    </span>
+                  )}
+                  {!isTsubasa && !showAdvanced && (
                     <span className="hidden text-xs text-default-400 sm:inline">
                       （协议、传输、UUID、密钥、监听、中转与限速；留空自动生成）
                     </span>
                   )}
                 </button>
-                {showAdvanced && (
+                {showAdvanced && isTsubasa && (
+                  <div className="space-y-3">
+                    <Input
+                      autoComplete="new-password"
+                      description={t(
+                        "密码须为 16 至 128 位，只能使用英文字母、数字、下划线和连字符",
+                      )}
+                      label={t("密码")}
+                      placeholder={t(
+                        isEdit ? "留空保持原密码" : "留空自动生成",
+                      )}
+                      type="password"
+                      value={form.password}
+                      variant="bordered"
+                      onChange={(e) => set("password", e.target.value)}
+                    />
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        id="tsubasa-fec"
+                        isSelected={form.tsubasaFec}
+                        size="sm"
+                        onValueChange={(v) => set("tsubasaFec", v)}
+                      />
+                      <label className="text-sm" htmlFor="tsubasa-fec">
+                        {t("前向纠错（FEC），两端设置需一致")}
+                      </label>
+                    </div>
+                  </div>
+                )}
+                {showAdvanced && !isTsubasa && (
                   <div className="space-y-4">
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <Select
@@ -1281,22 +1392,39 @@ export function InboundFormModal({
                         </div>
                       </div>
                     )}
-
-                    <div className="space-y-3 border-t border-divider pt-4">
+                  </div>
+                )}
+                {showAdvanced && (
+                  <div className="space-y-3 border-t border-divider pt-4">
+                    <div className="space-y-3">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div className="space-y-3">
                           <Input
-                            description="默认 :: 监听所有地址；127.0.0.1 仅本机（配合隧道中转或外部反代）"
-                            label="监听地址"
+                            description={
+                              isTsubasa
+                                ? t("默认 :: 监听所有地址")
+                                : "默认 :: 监听所有地址；127.0.0.1 仅本机（配合隧道中转或外部反代）"
+                            }
+                            label={t("监听地址")}
                             value={form.listen}
                             variant="bordered"
                             onChange={(e) => set("listen", e.target.value)}
                           />
                           <Input
-                            description="留空则与监听端口一致；配合外部 443 反代/CDN 时可填 443"
+                            description={
+                              isTsubasa
+                                ? t(
+                                    "如果公网 UDP 端口不同，请填写映射后的端口。",
+                                  )
+                                : "留空则与监听端口一致；配合外部 443 反代/CDN 时可填 443"
+                            }
                             inputMode="numeric"
-                            label="分享端口（可选）"
-                            placeholder={form.port || "与监听端口一致"}
+                            label={
+                              isTsubasa
+                                ? t("客户端入口端口（可选）")
+                                : "分享端口（可选）"
+                            }
+                            placeholder={form.port || t("与监听端口一致")}
                             value={form.sharePort}
                             variant="bordered"
                             onChange={(e) =>
@@ -1313,7 +1441,7 @@ export function InboundFormModal({
                               ...(shareV4 ? [] : ["ipv4"]),
                               ...(shareV6 ? [] : ["ipv6"]),
                             ]}
-                            label="分享地址"
+                            label={isTsubasa ? t("客户端入口地址") : "分享地址"}
                             selectedKeys={[form.shareAddressMode]}
                             onSelectionChange={(keys) =>
                               set(
@@ -1326,51 +1454,62 @@ export function InboundFormModal({
                           >
                             <SelectItem
                               key="auto"
-                              textValue="自动（服务器默认地址）"
+                              textValue={t("自动（服务器默认地址）")}
                             >
-                              自动（服务器默认地址）
+                              {t("自动（服务器默认地址）")}
                             </SelectItem>
                             <SelectItem
                               key="ipv4"
-                              textValue={`服务器 IPv4${shareV4 ? ` · ${shareV4}` : "（未设置）"}`}
+                              textValue={`${t("服务器")} IPv4 · ${shareV4 || t("未设置")}`}
                             >
-                              服务器 IPv4
-                              {shareV4 ? ` · ${shareV4}` : "（未设置）"}
+                              {t("服务器")} IPv4 · {shareV4 || t("未设置")}
                             </SelectItem>
                             <SelectItem
                               key="ipv6"
-                              textValue={`服务器 IPv6${shareV6 ? ` · ${shareV6}` : "（未设置）"}`}
+                              textValue={`${t("服务器")} IPv6 · ${shareV6 || t("未设置")}`}
                             >
-                              服务器 IPv6
-                              {shareV6 ? ` · ${shareV6}` : "（未设置）"}
+                              {t("服务器")} IPv6 · {shareV6 || t("未设置")}
                             </SelectItem>
                             <SelectItem
                               key="custom"
-                              textValue="自定义域名 / IP"
+                              textValue={t("自定义域名 / IP")}
                             >
-                              自定义域名 / IP
+                              {t("自定义域名 / IP")}
                             </SelectItem>
                           </Select>
                           {form.shareAddressMode === "custom" && (
                             <Input
-                              aria-label="自定义分享地址"
-                              placeholder="域名或 IP，不含端口"
+                              aria-label={t("自定义分享地址")}
+                              placeholder={t("域名或 IP，不含端口")}
                               value={form.shareHost}
                               variant="bordered"
                               onChange={(e) => set("shareHost", e.target.value)}
                             />
                           )}
                           <p className="text-xs text-default-500">
-                            决定分享和订阅中的入口地址，与出站策略独立。IPv4 /
-                            IPv6 随服务器设置更新；监听地址需支持对应类型。
+                            {isTsubasa
+                              ? t("客户端命令使用此地址连接服务器。")
+                              : "决定分享和订阅中的入口地址，与出站策略独立。IPv4 / IPv6 随服务器设置更新；监听地址需支持对应类型。"}
                           </p>
                         </div>
                       </div>
-                      <OutboundIPSelect
-                        kernelType={form.kernelType}
-                        value={form.outboundIpStrategy}
-                        onChange={(value) => set("outboundIpStrategy", value)}
-                      />
+                    </div>
+                    <Input
+                      label={t("备注")}
+                      value={form.remark}
+                      variant="bordered"
+                      onChange={(e) => set("remark", e.target.value)}
+                    />
+                  </div>
+                )}
+                {showAdvanced && !isTsubasa && (
+                  <div className="space-y-3">
+                    <OutboundIPSelect
+                      kernelType={form.kernelType}
+                      value={form.outboundIpStrategy}
+                      onChange={(value) => set("outboundIpStrategy", value)}
+                    />
+                    <div className="space-y-3">
                       <div className="space-y-3 rounded-lg border border-divider p-3">
                         <p className="text-sm font-medium">中转相关</p>
                         <div className="flex items-start gap-2">
@@ -1499,12 +1638,6 @@ export function InboundFormModal({
                           </p>
                         ) : null}
                       </div>
-                      <Input
-                        label="备注"
-                        value={form.remark}
-                        variant="bordered"
-                        onChange={(e) => set("remark", e.target.value)}
-                      />
                       <Textarea
                         description="内核原生字段，深度合并到该入站配置中（例如 sniffing、sockopt）"
                         label="高级配置 (JSON)"
@@ -1521,10 +1654,10 @@ export function InboundFormModal({
             </ModalBody>
             <ModalFooter>
               <Button variant="light" onPress={onClose}>
-                取消
+                {t("取消")}
               </Button>
               <Button color="primary" isLoading={saving} onPress={submit}>
-                {isEdit ? "保存并下发" : "创建并下发"}
+                {t(isEdit ? "保存并下发" : "创建并下发")}
               </Button>
             </ModalFooter>
           </>

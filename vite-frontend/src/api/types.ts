@@ -615,6 +615,8 @@ export interface InboundSettings {
   mtu?: number;
   mieruMultiplexing?: string;
   mieruHandshakeMode?: string;
+  tsubasaUpstream?: string;
+  tsubasaFec?: boolean;
 }
 
 export interface InboundTransport {

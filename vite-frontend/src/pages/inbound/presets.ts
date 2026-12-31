@@ -16,6 +16,7 @@ export const PROTOCOL_LABELS: Record<string, string> = {
   anytls: "AnyTLS",
   snell: "Snell",
   mieru: "Mieru",
+  tsubasa: "Tsubasa",
   naive: "NaïveProxy",
   socks: "SOCKS5",
   http: "HTTP",
@@ -27,6 +28,7 @@ export const KERNEL_LABELS: Record<string, string> = {
   singbox: "sing-box",
   snell: "Snell",
   mieru: "Mieru",
+  tsubasa: "Tsubasa",
 };
 
 export const MIERU_MUX_LABELS: Record<string, string> = {
@@ -118,6 +120,8 @@ export interface InboundForm {
   mieruMtu: string;
   mieruMultiplexing: string;
   mieruHandshakeMode: string;
+  tsubasaUpstream: string;
+  tsubasaFec: boolean;
   transportType: string;
   path: string;
   host: string;
@@ -350,6 +354,15 @@ export const PRESETS: Preset[] = [
     transport: "udp",
     security: "none",
   },
+  {
+    key: "tsubasa",
+    label: "Tsubasa (UDP)",
+    description: "为 WireGuard 等 UDP 服务提供外层隧道",
+    kernel: "tsubasa",
+    protocol: "tsubasa",
+    transport: "udp",
+    security: "none",
+  },
 ];
 
 /** Presets the given kernel can serve with its exact transport + security. */
@@ -401,6 +414,8 @@ export function emptyForm(
     mieruMtu: "",
     mieruMultiplexing: "MULTIPLEXING_LOW",
     mieruHandshakeMode: "HANDSHAKE_STANDARD",
+    tsubasaUpstream: "",
+    tsubasaFec: true,
     transportType: "tcp",
     path: "",
     host: "",
@@ -525,6 +540,8 @@ export function formFromItem(item: InboundApiItem): InboundForm {
     mieruMultiplexing: item.settings.mieruMultiplexing || "MULTIPLEXING_LOW",
     mieruHandshakeMode:
       item.settings.mieruHandshakeMode || "HANDSHAKE_STANDARD",
+    tsubasaUpstream: item.settings.tsubasaUpstream ?? "",
+    tsubasaFec: item.settings.tsubasaFec ?? true,
     transportType: item.transport.type || "tcp",
     path: item.transport.path ?? "",
     host: item.transport.host ?? "",
@@ -645,13 +662,7 @@ export function ssSubscriptionUsersAllowed(form: InboundForm): boolean {
 }
 
 export function toPayload(form: InboundForm): InboundMutationPayload {
-  const usesUUID = uuidProtocols.includes(form.protocol);
-  const ssSubscriptionUsers =
-    ssSubscriptionUsersAllowed(form) && form.ssSubscriptionUsers;
-  const usesPassword =
-    passwordProtocols.includes(form.protocol) && !ssSubscriptionUsers;
-
-  return {
+  const common = {
     id: form.id,
     nodeId: form.nodeId ? Number(form.nodeId) : undefined,
     kernelType: form.kernelType,
@@ -659,6 +670,41 @@ export function toPayload(form: InboundForm): InboundMutationPayload {
     protocol: form.protocol,
     listen: form.listen.trim(),
     port: form.port.trim() ? Number(form.port) : 0,
+    shareAddressMode: form.shareAddressMode,
+    shareHost: form.shareAddressMode === "custom" ? form.shareHost.trim() : "",
+    sharePort: form.sharePort.trim() ? Number(form.sharePort) : 0,
+    remark: form.remark.trim(),
+    enabled: form.enabled,
+  };
+
+  if (form.protocol === "tsubasa") {
+    return {
+      ...common,
+      settings: {
+        password: form.password,
+        tsubasaUpstream: form.tsubasaUpstream.trim(),
+        tsubasaFec: form.tsubasaFec,
+      },
+      transport: { type: "udp" },
+      security: { type: "none" },
+      extra: "",
+      relayOnly: false,
+      acceptProxyProtocol: false,
+      relayWhitelist: false,
+      whitelistExtra: "",
+      outboundId: 0,
+      splitRules: [],
+    };
+  }
+
+  const usesUUID = uuidProtocols.includes(form.protocol);
+  const ssSubscriptionUsers =
+    ssSubscriptionUsersAllowed(form) && form.ssSubscriptionUsers;
+  const usesPassword =
+    passwordProtocols.includes(form.protocol) && !ssSubscriptionUsers;
+
+  return {
+    ...common,
     settings: {
       uuid: usesUUID ? form.uuid.trim() : undefined,
       flow:
@@ -762,10 +808,6 @@ export function toPayload(form: InboundForm): InboundMutationPayload {
         : {}),
     },
     extra: form.extra.trim(),
-    shareAddressMode: form.shareAddressMode,
-    shareHost: form.shareAddressMode === "custom" ? form.shareHost.trim() : "",
-    sharePort: form.sharePort.trim() ? Number(form.sharePort) : 0,
-    remark: form.remark.trim(),
     relayOnly: form.relayOnly || form.acceptProxyProtocol,
     acceptProxyProtocol: form.acceptProxyProtocol,
     relayWhitelist: form.relayWhitelist,
@@ -775,8 +817,11 @@ export function toPayload(form: InboundForm): InboundMutationPayload {
     outboundId: Number(form.outboundId) || 0,
     outboundIpStrategy: form.outboundIpStrategy,
     splitRules: splitPayload(form.splitRules),
-    enabled: form.enabled,
   };
+}
+
+export function isProxyInbound(item: InboundApiItem): boolean {
+  return item.protocol !== "tsubasa";
 }
 
 export function protocolCap(

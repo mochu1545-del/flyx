@@ -30,6 +30,7 @@ import {
 import { RelayLatencyCell } from "@/components/relay-latency";
 import ForwardPage from "@/pages/forward";
 import { RelayModal } from "@/pages/inbound/relay-modal";
+import { isProxyInbound } from "@/pages/inbound/presets";
 import TunnelPage from "@/pages/tunnel";
 import { TunnelMonitorView } from "@/components/lazy-charts";
 import { useI18n } from "@/i18n";
@@ -160,7 +161,8 @@ function LinesView() {
           getInboundRelays(0),
         ]);
 
-        if (inRes.code === 0) setInbounds(inRes.data ?? []);
+        if (inRes.code === 0)
+          setInbounds((inRes.data ?? []).filter(isProxyInbound));
         if (relRes.code === 0) {
           setRelays((prev) => {
             const previous = new Map(prev.map((r) => [r.id, r]));

@@ -79,6 +79,7 @@ import {
   useCachedState,
 } from "@/hooks/use-cached-state";
 import { QrImage, copyText, panelOrigin } from "@/pages/inbound/share";
+import { isProxyInbound } from "@/pages/inbound/presets";
 import { Button } from "@/shadcn-bridge/heroui/button";
 import { Checkbox } from "@/shadcn-bridge/heroui/checkbox";
 import { Input } from "@/shadcn-bridge/heroui/input";
@@ -1755,7 +1756,8 @@ export default function SubscriptionPage() {
       } else {
         toast.error(subRes.msg || "加载订阅失败");
       }
-      if (inRes.code === 0) setInbounds(inRes.data ?? []);
+      if (inRes.code === 0)
+        setInbounds((inRes.data ?? []).filter(isProxyInbound));
     } finally {
       setLoading(false);
     }
