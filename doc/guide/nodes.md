@@ -28,6 +28,7 @@
 | SS2022 + ShadowTLS | sing-box | 仅 TCP |
 | NaïveProxy | sing-box | 需要域名和真实证书 |
 | Mieru | Mieru | TCP / UDP 高抗审查传输（Mihomo / Clash 订阅支持） |
+| Tsubasa (UDP) | Tsubasa | 填写已有 UDP 服务的目标地址，按[客户端接入步骤](./kernels.md#tsubasa-udp-隧道)配置 `tsubasa-client` |
 | WireGuard | Xray / sing-box | 所有人共用一份客户端配置；分享里有配置文件和二维码，WireGuard 官方 App 可直接导入 |
 | SOCKS5 / HTTP 代理 | Xray / sing-box | 不加密，适合内网或经加密线路中转后使用；订阅用户各有自己的用户名和密码 |
 | Snell / Snell + ShadowTLS | sing-box（1.14+）/ Snell | Surge 专用；两个内核的区别见 [Snell 用哪个内核](./kernels.md#snell-用哪个内核) |
