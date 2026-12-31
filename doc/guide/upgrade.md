@@ -59,6 +59,8 @@ curl -L https://github.com/mochu1545-del/flyx/releases/download/3.12.2/panel_ins
 
 面板升级后建议把 agent 也升级到同一版本：新功能（例如回程检测、订阅流量统计）需要新 agent，旧 agent 能照常转发，只是用不了这些功能。Xray、sing-box、Snell、Mieru 和 Tsubasa 的版本在 **服务器 → 内核** 中单独更换，见 [内核与协议](./kernels.md)。
 
+FLYX 3.12.2 的 Tsubasa 只支持 UDP 转发。要使用 [Yamabiko (TUN)](./kernels.md#用-yamabiko-连接)，先升级到支持 TUN 的配套面板和节点 Agent，再确认 Tsubasa 内核版本为 314.03 或更高。已有 UDP 入站保留原模式、密码和客户端命令。手动切换模式时默认生成新密码，需重新配置客户端。
+
 ### 流量可靠上报
 
 先升级面板，再升级 agent。新版 agent 将已采集、待确认的转发流量保存在工作目录的 `traffic-*.json` 中，网络失败或重启后继续重试；面板按批次去重，规则流量、共享用量和统计记录一起提交。请保留该目录及文件，容器部署需要保留 agent 数据卷。
