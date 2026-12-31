@@ -616,6 +616,9 @@ export interface InboundSettings {
   mtu?: number;
   mieruMultiplexing?: string;
   mieruHandshakeMode?: string;
+  tsubasaMode?: "udp" | "tun";
+  /** Server-assigned TUN gateway, e.g. 10.9.0.1/24. */
+  tsubasaTunAddr?: string;
   tsubasaUpstream?: string;
   tsubasaFec?: boolean;
 }

@@ -428,8 +428,13 @@ export const EN_DICT: Record<string, string> = {
   "端口必须在 1-65535 之间": "Port must be between 1 and 65535",
   "请先在服务器设置 IPv4 地址": "Set an IPv4 address on the server first",
   "请先在服务器设置 IPv6 地址": "Set an IPv6 address on the server first",
-  "客户端需单独运行 tsubasa-client，不支持代理订阅。":
-    "Run tsubasa-client separately on the client device. Proxy subscriptions are unsupported.",
+  "UDP 转发": "UDP forwarding",
+  "启用后，在“客户端”中复制链接或扫码导入 Yamabiko。":
+    'Once enabled, open "Client" to copy a link or scan a QR code in Yamabiko.',
+  "服务器将作为网关，启用 IP 转发、NAT 和 Streams。Linux 节点需要 /dev/net/tun 和 NET_ADMIN 权限，请放行入站 UDP 端口。":
+    "The server acts as a gateway with IP forwarding, NAT and Streams. The Linux node needs /dev/net/tun and NET_ADMIN. Allow traffic on the inbound UDP port.",
+  "UDP 转发需单独运行 tsubasa-client，不支持 Yamabiko 导入或代理订阅。":
+    "UDP forwarding requires tsubasa-client. It does not support Yamabiko imports or proxy subscriptions.",
   "UDP 目标": "UDP target",
   "UDP 目标（可选）": "UDP target (optional)",
   "留空自动分配本机空闲 UDP 端口": "Leave blank for a free local UDP port",
@@ -466,9 +471,24 @@ export const EN_DICT: Record<string, string> = {
   "域名或 IP，不含端口": "Domain or IP without a port",
   "请输入有效的客户端入口域名或 IP":
     "Enter a valid domain or IP for the client endpoint",
-  "客户端命令使用此地址连接服务器。":
-    "The client command connects to this address.",
+  "客户端使用此地址连接服务器。": "The client connects to this address.",
   客户端: "Client",
+  "在 Yamabiko 中粘贴链接，或用手机扫码导入。":
+    "Paste the link in Yamabiko or scan the QR code on your phone.",
+  "链接和二维码包含网关密码，只分享给可信的人。":
+    "The link and QR code contain your gateway password. Share only with people you trust.",
+  "复制 Yamabiko 链接": "Copy Yamabiko link",
+  "复制{field}": "Copy {field}",
+  "切换模式后，原客户端配置将失效。未指定新密码时会自动生成。":
+    "Switching modes invalidates existing client configurations. A new password is generated unless you provide one.",
+  "请先启用此入站，再导入 Yamabiko。":
+    "Enable this inbound before importing it in Yamabiko.",
+  "尚未分配 TUN 地址，请检查节点状态并刷新。":
+    "No TUN address has been assigned yet. Check the node status and refresh.",
+  "无法生成链接，请检查客户端入口地址、端口、TUN 地址和密码。":
+    "Cannot generate a link. Check the client endpoint, port, TUN address and password.",
+  "将重新生成密码。请在 Yamabiko 中重新导入链接或二维码。":
+    "This generates a new password. Import the new link or QR code in Yamabiko.",
   "请确认服务正监听下方的 UDP 目标地址。客户端需单独安装同版本的 tsubasa-client。":
     "Make sure your service is listening on the UDP target below. Install the matching version of tsubasa-client on the client device.",
   "无法生成命令，请编辑入站并检查客户端入口地址与端口。":

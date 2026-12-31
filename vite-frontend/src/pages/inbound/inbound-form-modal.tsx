@@ -33,7 +33,11 @@ import {
 } from "./presets";
 import { DROP_NOTICE, savedDespiteDrop } from "./save-recovery";
 import { OutboundIPSelect } from "./outbound-ip-select";
-import { validTsubasaHost, validTsubasaUpstream } from "./tsubasa";
+import {
+  validTsubasaHost,
+  validTsubasaPassword,
+  validTsubasaUpstream,
+} from "./tsubasa";
 
 import { createInbound, updateInbound } from "@/api";
 import { useI18n } from "@/i18n";
@@ -158,6 +162,10 @@ export function InboundFormModal({
   const [showAllPresets, setShowAllPresets] = useState(false);
   const isEdit = Boolean(initial.id);
   const isTsubasa = form.protocol === "tsubasa";
+  const isYamabiko = isTsubasa && form.tsubasaMode === "tun";
+  const editingUdp = isEdit && initial.tsubasaMode !== "tun";
+  const switchingMode =
+    isTsubasa && isEdit && (initial.tsubasaMode === "tun") !== isYamabiko;
   const selectedNode = nodes.find((node) => String(node.id) === form.nodeId);
   const selectedNodePortRange = String(selectedNode?.port ?? "").trim();
   const enteredPort = form.port.trim() ? Number(form.port) : NaN;
@@ -338,13 +346,14 @@ export function InboundFormModal({
       }
     }
     if (isTsubasa) {
+      if (isYamabiko) return null;
       if (
         form.tsubasaUpstream.trim() &&
         !validTsubasaUpstream(form.tsubasaUpstream)
       ) {
         return t("请输入有效的 UDP 目标地址和端口，例如 127.0.0.1:51820");
       }
-      if (form.password && !/^[a-zA-Z0-9_-]{16,128}$/.test(form.password)) {
+      if (form.password && !validTsubasaPassword(form.password)) {
         return t(
           "密码须为 16 至 128 位，只能使用英文字母、数字、下划线和连字符",
         );
@@ -461,7 +470,8 @@ export function InboundFormModal({
       }
       const assignedTarget =
         isTsubasa &&
-        !isEdit &&
+        !isYamabiko &&
+        !editingUdp &&
         !form.tsubasaUpstream.trim() &&
         res.data?.tsubasaUpstream;
       const notice = assignedTarget
@@ -627,9 +637,7 @@ export function InboundFormModal({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <Input
                     label={t("名称")}
-                    placeholder={
-                      isTsubasa ? "Tsubasa (UDP)" : "例如：东京-Reality"
-                    }
+                    placeholder={isTsubasa ? "Tsubasa" : "例如：东京-Reality"}
                     value={form.name}
                     variant="bordered"
                     onChange={(e) => set("name", e.target.value)}
@@ -657,10 +665,55 @@ export function InboundFormModal({
                 )}
 
                 {isTsubasa && (
+                  <div className="grid grid-cols-2 gap-1 rounded-xl bg-default-100 p-1 text-sm">
+                    {(["tun", "udp"] as const).map((mode) => {
+                      const selected = (form.tsubasaMode || "udp") === mode;
+
+                      return (
+                        <button
+                          key={mode}
+                          aria-pressed={selected}
+                          className={`rounded-lg px-2 py-2 ${selected ? "bg-background font-medium shadow-sm" : "text-default-500 hover:text-foreground"}`}
+                          type="button"
+                          onClick={() =>
+                            set(
+                              "tsubasaMode",
+                              mode === "udp" && !initial.tsubasaMode
+                                ? undefined
+                                : mode,
+                            )
+                          }
+                        >
+                          {mode === "tun" ? "Yamabiko (TUN)" : t("UDP 转发")}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {switchingMode && (
+                  <p className="text-xs text-warning">
+                    {t(
+                      "切换模式后，原客户端配置将失效。未指定新密码时会自动生成。",
+                    )}
+                  </p>
+                )}
+                {isYamabiko && (
+                  <div className="space-y-1 text-sm">
+                    <p>
+                      {t("启用后，在“客户端”中复制链接或扫码导入 Yamabiko。")}
+                    </p>
+                    <p className="text-xs text-default-500">
+                      {t(
+                        "服务器将作为网关，启用 IP 转发、NAT 和 Streams。Linux 节点需要 /dev/net/tun 和 NET_ADMIN 权限，请放行入站 UDP 端口。",
+                      )}
+                    </p>
+                  </div>
+                )}
+                {isTsubasa && !isYamabiko && (
                   <div className="space-y-2">
                     <Input
                       description={
-                        isEdit
+                        editingUdp
                           ? t("如需更换目标，请填写新的 UDP 服务地址和端口。")
                           : t(
                               "已有服务填实际地址。留空后需让服务监听分配的端口。",
@@ -668,7 +721,7 @@ export function InboundFormModal({
                       }
                       label={t("UDP 目标（可选）")}
                       placeholder={t(
-                        isEdit
+                        editingUdp
                           ? "留空保留原 UDP 目标"
                           : "留空自动分配本机空闲 UDP 端口",
                       )}
@@ -677,7 +730,9 @@ export function InboundFormModal({
                       onChange={(e) => set("tsubasaUpstream", e.target.value)}
                     />
                     <p className="text-xs text-default-500">
-                      {t("客户端需单独运行 tsubasa-client，不支持代理订阅。")}
+                      {t(
+                        "UDP 转发需单独运行 tsubasa-client，不支持 Yamabiko 导入或代理订阅。",
+                      )}
                     </p>
                   </div>
                 )}
@@ -847,9 +902,17 @@ export function InboundFormModal({
                   {isTsubasa && !showAdvanced && (
                     <span className="ml-1 whitespace-normal text-left text-xs">
                       {t(
-                        isEdit || form.password ? "密码已设置" : "密码自动生成",
+                        (isEdit && !switchingMode) ||
+                          (!isYamabiko && form.password)
+                          ? "密码已设置"
+                          : "密码自动生成",
                       )}{" "}
-                      · {t(form.tsubasaFec ? "FEC 已开启" : "FEC 已关闭")}
+                      ·{" "}
+                      {t(
+                        isYamabiko || form.tsubasaFec
+                          ? "FEC 已开启"
+                          : "FEC 已关闭",
+                      )}
                     </span>
                   )}
                   {!isTsubasa && !showAdvanced && (
@@ -858,7 +921,7 @@ export function InboundFormModal({
                     </span>
                   )}
                 </button>
-                {showAdvanced && isTsubasa && (
+                {showAdvanced && isTsubasa && !isYamabiko && (
                   <div className="space-y-3">
                     <Input
                       autoComplete="new-password"
@@ -867,7 +930,7 @@ export function InboundFormModal({
                       )}
                       label={t("密码")}
                       placeholder={t(
-                        isEdit ? "留空保持原密码" : "留空自动生成",
+                        editingUdp ? "留空保持原密码" : "留空自动生成",
                       )}
                       type="password"
                       value={form.password}
@@ -1488,7 +1551,7 @@ export function InboundFormModal({
                           )}
                           <p className="text-xs text-default-500">
                             {isTsubasa
-                              ? t("客户端命令使用此地址连接服务器。")
+                              ? t("客户端使用此地址连接服务器。")
                               : "决定分享和订阅中的入口地址，与出站策略独立。IPv4 / IPv6 随服务器设置更新；监听地址需支持对应类型。"}
                           </p>
                         </div>

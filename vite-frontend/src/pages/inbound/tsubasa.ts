@@ -44,17 +44,49 @@ export function validTsubasaUpstream(value: string): boolean {
   return Boolean(parts && validEndpoint(parts[1], Number(parts[2])));
 }
 
-export function tsubasaClientCommand(item: InboundApiItem): string | null {
+export function validTsubasaPassword(value: string): boolean {
+  return /^[a-zA-Z0-9_-]{16,128}$/.test(value);
+}
+
+function clientEndpoint(item: InboundApiItem): string | null {
   const raw = item.shareAddress || item.shareHost || item.nodeServerIp;
-
-  if (!raw) return null;
-
   const port = item.sharePort || item.port;
 
-  if (!validEndpoint(raw, port)) return null;
+  return raw && validEndpoint(raw, port) ? `${bracketHost(raw)}:${port}` : null;
+}
 
-  const host = bracketHost(raw);
-  const server = host.startsWith("[") ? `"${host}:${port}"` : `${host}:${port}`;
+export function yamabikoLink(item: InboundApiItem): string | null {
+  const { tsubasaMode, tsubasaTunAddr, password } = item.settings;
+  const server = clientEndpoint(item);
+
+  if (
+    !item.enabled ||
+    tsubasaMode !== "tun" ||
+    !server ||
+    !password ||
+    !validTsubasaPassword(password)
+  )
+    return null;
+
+  // Multi-client links carry the network, not the server's gateway address.
+  const gateway = tsubasaTunAddr?.match(/^((?:\d{1,3}\.){3}1)\/24$/);
+
+  if (!gateway || !validTsubasaHost(gateway[1])) return null;
+  const [a, b] = gateway[1].split(".").map(Number);
+  const privateSubnet =
+    a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+
+  if (!privateSubnet) return null;
+  const network = gateway[1].slice(0, -1) + "0/24";
+
+  return `tsubasa://${encodeURIComponent(password)}@${server}?ip=${encodeURIComponent(network)}&obfs=tls#${encodeURIComponent(item.name)}`;
+}
+
+export function tsubasaClientCommand(item: InboundApiItem): string | null {
+  const endpoint = clientEndpoint(item);
+
+  if (!endpoint || item.settings.tsubasaMode === "tun") return null;
+  const server = endpoint.startsWith("[") ? `"${endpoint}"` : endpoint;
   const fec = item.settings.tsubasaFec === false ? "" : " -fec";
 
   return `tsubasa-client -listen 127.0.0.1:15301 -server ${server}${fec}`;

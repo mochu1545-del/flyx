@@ -389,14 +389,21 @@ async function answer(config: InternalAxiosRequestConfig) {
 
         const id = Date.now() % 100000;
 
-        echo =
-          bare === "inbound/create" && body.protocol === "tsubasa"
-            ? {
-                id,
-                tsubasaUpstream:
-                  body.settings?.tsubasaUpstream || "127.0.0.1:52180",
-              }
-            : { id, ...body };
+        if (
+          (bare === "inbound/create" || bare === "inbound/update") &&
+          body.protocol === "tsubasa"
+        ) {
+          echo =
+            body.settings?.tsubasaMode === "tun"
+              ? { id: body.id ?? id }
+              : {
+                  id: body.id ?? id,
+                  tsubasaUpstream:
+                    body.settings?.tsubasaUpstream || "127.0.0.1:52180",
+                };
+        } else {
+          echo = { id, ...body };
+        }
       } catch {
         echo = null;
       }
