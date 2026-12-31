@@ -2,7 +2,17 @@
 
 每个版本的主要变化。**升级** 一行说明除了面板以外还要不要升级节点 agent；没写的只需升级面板，见 [升级](./guide/upgrade.md)。
 
-完整的提交记录见 [GitHub Releases](https://github.com/kure29/flyx/releases)。
+完整的提交记录见 [GitHub Releases](https://github.com/mochu1545-del/flyx/releases)。
+
+## 3.12.2
+
+2026-12-31
+
+- **依赖安全更新**　面板、节点 Agent 和前端更新了存在已知漏洞的依赖，Go 构建工具链升级至 1.26.12。
+- **Tsubasa UDP 隧道**　在「服务器 → 内核 → 安装内核」中选择 Tsubasa。默认安装最新稳定版，也可指定兼容版本。节点会校验下载文件。Tsubasa 由节点按需下载，请遵守[上游非商业许可](https://github.com/AFK-in-RL/tsubasa/blob/v314.03/LICENSE)。
+- **简化新建入站**　端口、UDP 目标和密码均可留空。若目标留空，节点会选取本机空闲 UDP 端口，请让 WireGuard 等目标服务监听返回的地址。已有服务可直接填写实际地址。客户端需单独运行 `tsubasa-client`。
+- **系统安全**　启用 Tsubasa 入站时，支持 nftables 的节点会尝试应用 [CVE-2026-157840](https://ubuntu.com/security/CVE-2026-157840) 的临时缓解规则。请另行安装发行版提供的 Linux 内核安全更新。
+- **升级**　先备份数据库和部署配置，再升级面板。逐台将 Agent 升级到 3.12.2，确认每台重新上线并且转发正常。节点侧安全更新和 Tsubasa 均需新版 Agent，已有协议内核无需重装。
 
 ## 3.12.1
 

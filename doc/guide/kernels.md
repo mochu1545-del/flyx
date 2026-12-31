@@ -39,7 +39,7 @@ Tsubasa 把客户端的 UDP 数据转发到服务器可访问的一个 UDP 服�
 有启用的 Tsubasa 入站时，Flyx Agent 会尝试在自己的 nftables 表里加入一条[临时缓解规则](https://www.openwall.com/lists/oss-security/2026/12/29/9)。它在 Agent 所在的网络命名空间内过滤发往本机的特定异常 ICMPv4 错误报文，覆盖本机其他端口。它不覆盖所有场景，也不能替代系统补丁。若缺少权限或 nftables，请查看内核日志。停用最后一个入站后，Agent 会移除该规则。
 :::
 
-1. 将面板和节点 Agent 都更新到支持 Tsubasa 的版本。确认节点运行 Linux amd64 或 arm64。上游采用 [PolyForm Noncommercial 1.0.0 许可](https://github.com/AFK-in-RL/tsubasa/blob/v314.03/LICENSE)，商用需另行授权。
+1. 将面板和节点 Agent 都更新到 3.12.2 或更高版本。确认节点运行 Linux amd64 或 arm64。上游采用 [PolyForm Noncommercial 1.0.0 许可](https://github.com/AFK-in-RL/tsubasa/blob/v314.03/LICENSE)，商用需另行授权。
 2. 在 **服务器 → 内核 → 安装内核** 中选 **Tsubasa**，保留 **最新版（latest）**。面板在安装时查询最新稳定版并保存具体版本，重启不会自动升级。没有启用的入站时，服务保持停止状态。
 3. 在 **节点 → 入站 → 新建入站** 选择同一台服务器和 **Tsubasa**。**端口、UDP 目标和密码都可以留空**。已有 UDP 服务可直接填实际目标，例如 `127.0.0.1:51820` 或 `[::1]:51820`。展开 **高级设置** 可指定密码或关闭 FEC。编辑时留空会保留原目标和密码。
 4. 点击 **创建并下发**。面板自动分配未填的入站端口和密码。目标留空时，节点选择一个当时空闲的本机 UDP 端口。请让 WireGuard 等服务监听返回的地址，之后可在 **客户端** 中查看该地址。Flyx 不保留这个端口，也不会自动创建目标服务。
