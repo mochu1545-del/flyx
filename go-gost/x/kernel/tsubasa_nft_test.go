@@ -77,9 +77,7 @@ if [ "$1" = -version ]; then echo test; exit 0; fi
 [ -z "$FLYX_TEST_PARENT" ] && [ -n "$TSUBASA_PASSWORD" ] || exit 1
 exec sleep 300
 `
-	req := tsubasaTestRequest()
-	req.Download.URL = ""
-	req.Download.SHA256["amd64"] = sha([]byte(fake))
+	req := tsubasaReleaseRequest("http://127.0.0.1:0", "313.91")
 	binDir := m.binDir(req.Type, req.Version)
 	if err := os.MkdirAll(binDir, 0o700); err != nil {
 		t.Fatal(err)

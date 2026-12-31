@@ -9,17 +9,17 @@ import (
 
 func TestTsubasaRelease(t *testing.T) {
 	info, ok := Lookup("tsubasa")
-	if !ok || info.Name != "Tsubasa" || !info.Implemented || info.Relay || !slices.Equal(info.Versions, []string{"314.03"}) {
+	if !ok || info.Name != "Tsubasa" || !info.Implemented || info.Relay || len(info.Versions) != 0 || info.ReleaseRepo != "AFK-in-RL/tsubasa" {
 		t.Fatalf("unexpected catalog entry: %+v", info)
 	}
 	const mirror = "https://mirror.example"
-	for _, version := range []string{"", "latest", "v314.03"} {
+	for _, version := range []string{"314.03", "v314.03"} {
 		spec, err := ResolveDownload(info, version, mirror)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if spec["url"] != mirror+"/https://github.com/AFK-in-RL/tsubasa/releases/download/v314.03/tsubasa-314.03-linux-{ARCH}.tar.gz" ||
-			spec["archive"] != "tar.gz" || spec["binName"] != "tsubasa-server" {
+			spec["archive"] != "tar.gz" || spec["binName"] != "tsubasa-server" || spec["checksumUrl"] != nil {
 			t.Fatalf("bad release: %v", spec)
 		}
 		arches := spec["archMap"].(map[string]string)
@@ -30,8 +30,18 @@ func TestTsubasaRelease(t *testing.T) {
 			t.Fatalf("bad release pins: %v", spec)
 		}
 	}
-	if _, err := ResolveDownload(info, "314.04", ""); err == nil {
-		t.Fatal("accepted an unpinned version")
+	for _, version := range []string{"313.90", "313.91", "314.04", "315.00"} {
+		spec, err := ResolveDownload(info, version, mirror+"/")
+		base := mirror + "/https://github.com/AFK-in-RL/tsubasa/releases/download/v" + version + "/"
+		if err != nil || spec["url"] != base+"tsubasa-"+version+"-linux-{ARCH}.tar.gz" ||
+			spec["checksumUrl"] != base+"SHA256SUMS-"+version || spec["sha256"] != nil || spec["github"] != nil {
+			t.Errorf("bad download for %s: %v, %v", version, spec, err)
+		}
+	}
+	for _, version := range []string{"", "latest", "313.89", "312.99", "314.3", "314.003", "314.03.1", "314.03-rc1", "vv314.03", "../314.03"} {
+		if _, err := ResolveDownload(info, version, ""); err == nil {
+			t.Errorf("accepted unresolved or unsupported version %q", version)
+		}
 	}
 }
 

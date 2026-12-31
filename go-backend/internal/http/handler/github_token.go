@@ -104,13 +104,11 @@ func githubLatestTagAPI(ctx context.Context, repo, token string) (string, error)
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("GitHub 返回 %d", resp.StatusCode)
 	}
-	var rel struct {
-		TagName string `json:"tag_name"`
-	}
+	var rel githubRelease
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&rel); err != nil {
 		return "", err
 	}
-	if !ghMirrorSegment.MatchString(rel.TagName) {
+	if rel.Draft || rel.Prerelease || !ghMirrorSegment.MatchString(rel.TagName) {
 		return "", fmt.Errorf("无效的版本号 %q", rel.TagName)
 	}
 	return rel.TagName, nil

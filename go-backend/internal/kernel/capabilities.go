@@ -72,7 +72,7 @@ type Download struct {
 	Archive     string            `json:"archive"`
 	BinName     string            `json:"binName"`
 	ArchMap     map[string]string `json:"archMap"`
-	// Pinned SHA-256 per version and mapped arch. Only these versions install.
+	// Pinned SHA-256 per version and mapped arch, preferred over ChecksumURL.
 	Pinned map[string]map[string]string `json:"-"`
 	// GitHub repo + asset template for digest lookup ("" when unused).
 	GitHubRepo  string `json:"-"`
@@ -302,7 +302,7 @@ var catalog = []Info{
 		Implemented: true,
 		CertModes:   []string{},
 		Download:    tsubasaDownload,
-		Versions:    []string{TsubasaVersion},
+		ReleaseRepo: tsubasaRepo,
 		Protocols: []ProtocolCap{
 			{Protocol: ProtocolTsubasa, Transports: []TransportCap{{Type: TransportUDP, Securities: []string{SecurityNone}}}},
 		},
@@ -372,6 +372,9 @@ func containsString(list []string, v string) bool {
 // reject anything else they cannot verify.
 func ResolveVersion(info Info, version string) (string, error) {
 	version = strings.TrimPrefix(strings.TrimSpace(version), "v")
+	if info.Type == TypeTsubasa && (!tsubasaVersionPattern.MatchString(version) || version < "313.90") {
+		return "", fmt.Errorf("Tsubasa 仅支持 313.90 及以上的正式版本，格式如 314.03")
+	}
 	if len(info.Versions) == 0 {
 		if version == "" {
 			return "latest", nil
@@ -434,7 +437,7 @@ func downloadSpec(d *Download, version, proxy string) (map[string]interface{}, e
 	latest := version == "" || strings.EqualFold(version, "latest")
 
 	switch {
-	case d.Pinned != nil:
+	case d.Pinned != nil && (d.ChecksumURL == "" || d.Pinned[version] != nil):
 		sums, ok := d.Pinned[version]
 		if !ok {
 			return nil, fmt.Errorf("版本 %s 没有内置校验值，无法安装", version)

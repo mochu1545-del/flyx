@@ -345,35 +345,10 @@ func (h *Handler) kernelInstall(w http.ResponseWriter, r *http.Request) {
 		response.WriteJSON(w, response.ErrDefault("暂不支持该内核"))
 		return
 	}
-	version := normalizeKernelVersion(req.Version)
-	if version == "" {
-		response.WriteJSON(w, response.ErrDefault("版本号格式错误"))
-		return
-	}
-	// Kernels with a closed version list (Snell) store the concrete version
-	// so the binary directory and protocol checks agree with what is pinned.
-	resolved, err := kernel.ResolveVersion(info, version)
+	version, err := resolveKernelVersionForInstall(r.Context(), info, req.Version)
 	if err != nil {
 		response.WriteJSON(w, response.ErrDefault(err.Error()))
 		return
-	}
-	if len(info.Versions) > 0 {
-		version = resolved
-	} else if info.Type == kernel.TypeSingbox && version == "latest" {
-		// The agent caches binaries by version. Send the release version so a
-		// previous install in the "latest" directory cannot mask an upgrade.
-		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-		tag, err := githubLatestTagAPI(ctx, info.ReleaseRepo, githubToken())
-		cancel()
-		if err != nil {
-			response.WriteJSON(w, response.ErrDefault(fmt.Sprintf("查询 sing-box 最新版本失败: %v", err)))
-			return
-		}
-		version = normalizeKernelVersion(tag)
-		if version == "" || version == "latest" {
-			response.WriteJSON(w, response.ErrDefault("sing-box 最新版本标签无效"))
-			return
-		}
 	}
 
 	now := time.Now().UnixMilli()
@@ -414,6 +389,49 @@ func (h *Handler) kernelInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.WriteJSON(w, response.OKEmpty())
+}
+
+func resolveKernelVersionForInstall(ctx context.Context, info kernel.Info, requested string) (string, error) {
+	requested = strings.TrimSpace(requested)
+	if info.Type == kernel.TypeTsubasa && requested != "" && !strings.EqualFold(requested, "latest") {
+		return kernel.ResolveVersion(info, requested)
+	}
+	version := normalizeKernelVersion(requested)
+	if version == "" {
+		return "", errors.New("版本号格式错误")
+	}
+	if len(info.Versions) > 0 {
+		return kernel.ResolveVersion(info, version)
+	}
+	if version != "latest" || (info.Type != kernel.TypeSingbox && info.Type != kernel.TypeTsubasa) {
+		return version, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	tag, err := githubLatestTagAPI(ctx, info.ReleaseRepo, githubToken())
+	if err != nil {
+		return "", fmt.Errorf("查询 %s 最新版本失败: %v", info.Name, err)
+	}
+	version = kernelReleaseVersion(info, tag)
+	if version == "" {
+		return "", fmt.Errorf("%s 最新版本标签无效", info.Name)
+	}
+	return version, nil
+}
+
+func kernelReleaseVersion(info kernel.Info, tag string) string {
+	if info.Type == kernel.TypeTsubasa {
+		version, err := kernel.ResolveVersion(info, tag)
+		if err != nil || tag != "v"+version {
+			return ""
+		}
+		return version
+	}
+	version := normalizeKernelVersion(tag)
+	if version == "latest" {
+		return ""
+	}
+	return version
 }
 
 // normalizeKernelVersion accepts "latest" or a dotted version, returning ""
@@ -1845,7 +1863,7 @@ func kernelReleaseVersions(info kernel.Info) ([]kernelVersionItem, error) {
 		return kernelVersionCache.items[info.Type], nil
 	}
 	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Get(fmt.Sprintf("%s/repos/%s/releases?per_page=30", githubAPIBase, info.ReleaseRepo))
+	resp, err := client.Get(fmt.Sprintf("%s/repos/%s/releases?per_page=30", ghMirrorBases.api, info.ReleaseRepo))
 	if err != nil {
 		return nil, fmt.Errorf("获取版本列表失败: %v", err)
 	}
@@ -1859,11 +1877,11 @@ func kernelReleaseVersions(info kernel.Info) ([]kernelVersionItem, error) {
 	}
 	out := make([]kernelVersionItem, 0, len(releases))
 	for _, r := range releases {
-		if r.Draft {
+		if r.Draft || (info.Type == kernel.TypeTsubasa && r.Prerelease) {
 			continue
 		}
-		v := normalizeKernelVersion(r.TagName)
-		if v == "" || v == "latest" {
+		v := kernelReleaseVersion(info, r.TagName)
+		if v == "" {
 			continue
 		}
 		out = append(out, kernelVersionItem{Version: v, Prerelease: r.Prerelease, PublishedAt: r.PublishedAt})

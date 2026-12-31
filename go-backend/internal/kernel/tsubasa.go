@@ -9,15 +9,19 @@ import (
 	"strings"
 )
 
-const TsubasaVersion = "314.03"
+const tsubasaRepo = "AFK-in-RL/tsubasa"
+const tsubasaReleaseURL = "https://github.com/" + tsubasaRepo + "/releases/download/v{VERSION}/"
+
+var tsubasaVersionPattern = regexp.MustCompile(`^[0-9]{3}\.[0-9]{2}$`)
 
 var tsubasaDownload = &Download{
-	URL:     "https://github.com/AFK-in-RL/tsubasa/releases/download/v{VERSION}/tsubasa-{VERSION}-linux-{ARCH}.tar.gz",
-	Archive: "tar.gz",
-	BinName: "tsubasa-server",
-	ArchMap: map[string]string{"amd64": "amd64", "arm64": "arm64"},
+	URL:         tsubasaReleaseURL + "tsubasa-{VERSION}-linux-{ARCH}.tar.gz",
+	ChecksumURL: tsubasaReleaseURL + "SHA256SUMS-{VERSION}",
+	Archive:     "tar.gz",
+	BinName:     "tsubasa-server",
+	ArchMap:     map[string]string{"amd64": "amd64", "arm64": "arm64"},
 	Pinned: map[string]map[string]string{
-		TsubasaVersion: {
+		"314.03": {
 			"amd64": "231b2512a50da41e0e3c6f26368c56453a38921fe8f68f9568b92ade9218e4a0",
 			"arm64": "5d8a8c819e7cb91ed290dddc67f0c2467b49c99c3f8c47595374fd7d4e92a57d",
 		},

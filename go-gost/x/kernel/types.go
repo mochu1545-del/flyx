@@ -211,15 +211,8 @@ func (r *ApplyRequest) validate() error {
 		return err
 	}
 	if r.Type == "tsubasa" {
-		d := r.Download
-		if d.BinName != "tsubasa-server" || d.Archive != "tar.gz" ||
-			len(d.ArchMap) == 0 || d.GitHub != nil || d.ChecksumURL != "" {
-			return fmt.Errorf("Tsubasa 必须使用内置 SHA256 校验的服务端")
-		}
-		for arch, mapped := range d.ArchMap {
-			if (arch != "amd64" && arch != "arm64") || mapped != arch || d.SHA256[arch] == "" {
-				return fmt.Errorf("Tsubasa 仅支持有 SHA256 校验的 amd64 和 arm64 版本")
-			}
+		if err := r.Download.validateTsubasa(r.Version); err != nil {
+			return err
 		}
 		if len(r.Args) != 0 || len(r.Extras) != 0 || len(r.Files) != 0 || len(r.GeoData) != 0 ||
 			len(r.UserMarks) != 0 || (r.Enabled && len(r.Processes) == 0) {
