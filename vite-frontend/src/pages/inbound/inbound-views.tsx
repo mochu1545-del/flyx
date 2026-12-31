@@ -1,13 +1,14 @@
 import type { InboundApiItem, InboundRelayApiItem } from "@/api/types";
 import type { RowStatus } from "@/components/page-kit";
 
-import { Link2, Share2 } from "lucide-react";
+import { Link2, Share2, Terminal } from "lucide-react";
 
 import { LatencyCell } from "@/components/latency-cell";
 import { EXTERNAL_LABEL } from "@/pages/inbound/external";
 import {
   KERNEL_LABELS,
   describeInbound,
+  isProxyInbound,
   kernelStatusText,
 } from "@/pages/inbound/presets";
 import { TagChips } from "@/pages/inbound/tags";
@@ -197,6 +198,8 @@ function RelaySummaryButton({
   const { t } = useI18n();
   const count = relays.length || item.relayCount;
 
+  if (!isProxyInbound(item)) return null;
+
   if (count <= 0) {
     return (
       <button
@@ -262,6 +265,8 @@ export function InboundCard({
 }) {
   const { t } = useI18n();
   const health = getInboundHealth(item);
+  const clientLabel = t(isProxyInbound(item) ? "分享" : "客户端");
+  const ClientIcon = isProxyInbound(item) ? Share2 : Terminal;
   const probe = item.probe?.skipped ? undefined : item.probe;
   const selected = actions.selectMode && actions.selectedIds.has(item.id);
   const where = item.external
@@ -369,14 +374,14 @@ export function InboundCard({
         {!actions.selectMode && (
           <div className="flex shrink-0 items-center gap-1.5">
             <Button
-              aria-label={t("分享")}
+              aria-label={clientLabel}
               className="h-7 min-w-0 px-2 text-xs text-default-500 hover:text-foreground"
               size="sm"
               variant="light"
               onPress={() => actions.onShare(item)}
             >
-              <Share2 className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{t("分享")}</span>
+              <ClientIcon className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{clientLabel}</span>
             </Button>
             <Switch
               isDisabled={actions.toggling === item.id}
@@ -509,7 +514,7 @@ export function InboundTable({
                         variant="light"
                         onPress={() => actions.onShare(item)}
                       >
-                        {t("分享")}
+                        {t(isProxyInbound(item) ? "分享" : "客户端")}
                       </Button>
                       <Switch
                         isDisabled={actions.toggling === item.id}

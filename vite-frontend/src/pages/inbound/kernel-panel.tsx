@@ -94,9 +94,11 @@ const STATUS_BADGE: Record<string, { dot: string; text: string; bg: string }> =
   };
 
 function shortVersion(v: string): string {
-  const m = v.match(/\d+\.\d+\.\d+/);
-
-  return m ? m[0] : v;
+  return (
+    v.match(/^tsubasa-server\s+(\d+\.\d+)/)?.[1] ??
+    v.match(/\d+\.\d+\.\d+/)?.[0] ??
+    v
+  );
 }
 
 function kernelIcon(type: string, isRelay?: boolean) {
@@ -167,6 +169,11 @@ export function KernelPanel({
   );
 
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const pinnedVersions = capsByType.get(installForm.kernelType)?.versions ?? [];
+  const selectedVersion =
+    pinnedVersions.length && !pinnedVersions.includes(installForm.version)
+      ? pinnedVersions[0]
+      : installForm.version.trim() || "latest";
 
   const kernelBaseName = (type: string) => capsByType.get(type)?.name ?? type;
 
@@ -198,11 +205,15 @@ export function KernelPanel({
       const res = await installKernel({
         nodeId: Number(installForm.nodeId),
         kernelType: installForm.kernelType,
-        version: installForm.version.trim() || "latest",
+        version: selectedVersion,
       });
 
       if (res.code === 0) {
-        toast.success(t("内核已安装并启动"));
+        toast.success(
+          installForm.kernelType === "tsubasa"
+            ? t("Tsubasa 已安装，启用入站后启动服务")
+            : t("内核已安装并启动"),
+        );
         setInstallOpen(false);
       } else {
         toast.error(res.msg || t("安装失败"), { duration: 8000 });
@@ -313,7 +324,6 @@ export function KernelPanel({
 
   const releaseItems =
     releases?.type === installForm.kernelType ? releases.items : [];
-  const pinnedVersions = capsByType.get(installForm.kernelType)?.versions ?? [];
 
   // Summary metrics across all installed kernels
   const runningCount = kernels.filter(
@@ -885,17 +895,26 @@ export function KernelPanel({
                         </SelectItem>
                       ))}
                   </Select>
+                  {installForm.kernelType === "tsubasa" && (
+                    <p className="rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning-700 dark:text-warning-400">
+                      {t(
+                        "请为 Linux 内核安装 CVE-2026-157840 安全更新。仅在启用入站且 nftables 可用时，Agent 才会尝试临时缓解。",
+                      )}
+                    </p>
+                  )}
                   {pinnedVersions.length > 0 ? (
                     <Select
-                      description={t(
-                        "官方渠道不提供校验文件，仅开放已核对 SHA256 的版本",
-                      )}
+                      description={
+                        installForm.kernelType === "tsubasa"
+                          ? t(
+                              "仅安装 Linux amd64 / arm64 服务端。请先升级节点上的 flyx-agent。官方采用 PolyForm Noncommercial 1.0.0 许可，商用需另行授权。",
+                            )
+                          : t(
+                              "官方渠道不提供校验文件，仅开放已核对 SHA256 的版本",
+                            )
+                      }
                       label={t("版本")}
-                      selectedKeys={[
-                        pinnedVersions.includes(installForm.version)
-                          ? installForm.version
-                          : pinnedVersions[0],
-                      ]}
+                      selectedKeys={[selectedVersion]}
                       onSelectionChange={(keys) =>
                         setInstallForm((p) => ({
                           ...p,
