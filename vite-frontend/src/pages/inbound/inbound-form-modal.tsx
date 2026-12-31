@@ -443,6 +443,10 @@ export function InboundFormModal({
     try {
       const payload = toPayload({
         ...form,
+        tsubasaMode:
+          isTsubasa && isEdit && !switchingMode
+            ? initial.tsubasaMode
+            : form.tsubasaMode,
         certMode,
         snellVersion: form.snellVersion || defaultSnellVersion,
       });
@@ -577,16 +581,20 @@ export function InboundFormModal({
                   </div>
                 )}
 
-                {!isEdit && !isTsubasa && (
+                {(!isEdit || isTsubasa) && (
                   <div>
-                    <p className="mb-1.5 text-sm text-default-600">模板</p>
+                    <p className="mb-1.5 text-sm text-default-600">
+                      {t("模板")}
+                    </p>
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {(() => {
                         const all = presetsFor(caps, form.kernelType);
                         const isActive = (p: (typeof all)[number]) =>
                           form.protocol === p.protocol &&
-                          form.transportType === p.transport &&
-                          form.securityType === p.security;
+                          (p.tsubasaMode
+                            ? (form.tsubasaMode ?? "udp") === p.tsubasaMode
+                            : form.transportType === p.transport &&
+                              form.securityType === p.security);
                         // Keep a chosen template in view even when folded.
                         const folded =
                           !showAllPresets &&
@@ -601,6 +609,7 @@ export function InboundFormModal({
                             {shown.map((p) => (
                               <button
                                 key={p.key}
+                                aria-pressed={isActive(p)}
                                 className={`rounded-lg border px-3 py-2 text-left transition-colors ${
                                   isActive(p)
                                     ? "border-foreground"
@@ -611,9 +620,9 @@ export function InboundFormModal({
                                   setForm((prev) => applyPreset(prev, p, caps))
                                 }
                               >
-                                <div className="text-sm">{p.label}</div>
+                                <div className="text-sm">{t(p.label)}</div>
                                 <div className="truncate text-xs text-default-400">
-                                  {p.description}
+                                  {t(p.description)}
                                 </div>
                               </button>
                             ))}
@@ -640,7 +649,15 @@ export function InboundFormModal({
                     placeholder={isTsubasa ? "Tsubasa" : "例如：东京-Reality"}
                     value={form.name}
                     variant="bordered"
-                    onChange={(e) => set("name", e.target.value)}
+                    onChange={(e) => {
+                      const name = e.target.value;
+
+                      setForm((prev) => ({
+                        ...prev,
+                        name,
+                        nameEdited: Boolean(name.trim()),
+                      }));
+                    }}
                   />
                   <Input
                     label={t("端口")}
@@ -664,32 +681,6 @@ export function InboundFormModal({
                   </p>
                 )}
 
-                {isTsubasa && (
-                  <div className="grid grid-cols-2 gap-1 rounded-xl bg-default-100 p-1 text-sm">
-                    {(["tun", "udp"] as const).map((mode) => {
-                      const selected = (form.tsubasaMode || "udp") === mode;
-
-                      return (
-                        <button
-                          key={mode}
-                          aria-pressed={selected}
-                          className={`rounded-lg px-2 py-2 ${selected ? "bg-background font-medium shadow-sm" : "text-default-500 hover:text-foreground"}`}
-                          type="button"
-                          onClick={() =>
-                            set(
-                              "tsubasaMode",
-                              mode === "udp" && !initial.tsubasaMode
-                                ? undefined
-                                : mode,
-                            )
-                          }
-                        >
-                          {mode === "tun" ? "Yamabiko (TUN)" : t("UDP 转发")}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
                 {switchingMode && (
                   <p className="text-xs text-warning">
                     {t(
@@ -698,43 +689,29 @@ export function InboundFormModal({
                   </p>
                 )}
                 {isYamabiko && (
-                  <div className="space-y-1 text-sm">
-                    <p>
-                      {t("启用后，在“客户端”中复制链接或扫码导入 Yamabiko。")}
-                    </p>
-                    <p className="text-xs text-default-500">
-                      {t(
-                        "服务器将作为网关，启用 IP 转发、NAT 和 Streams。Linux 节点需要 /dev/net/tun 和 NET_ADMIN 权限，请放行入站 UDP 端口。",
-                      )}
-                    </p>
-                  </div>
+                  <p className="text-xs text-default-500">
+                    {t("服务器将作为网关，请放行入站 UDP 端口。")}
+                  </p>
                 )}
                 {isTsubasa && !isYamabiko && (
-                  <div className="space-y-2">
-                    <Input
-                      description={
-                        editingUdp
-                          ? t("如需更换目标，请填写新的 UDP 服务地址和端口。")
-                          : t(
-                              "已有服务填实际地址。留空后需让服务监听分配的端口。",
-                            )
-                      }
-                      label={t("UDP 目标（可选）")}
-                      placeholder={t(
-                        editingUdp
-                          ? "留空保留原 UDP 目标"
-                          : "留空自动分配本机空闲 UDP 端口",
-                      )}
-                      value={form.tsubasaUpstream}
-                      variant="bordered"
-                      onChange={(e) => set("tsubasaUpstream", e.target.value)}
-                    />
-                    <p className="text-xs text-default-500">
-                      {t(
-                        "UDP 转发需单独运行 tsubasa-client，不支持 Yamabiko 导入或代理订阅。",
-                      )}
-                    </p>
-                  </div>
+                  <Input
+                    description={
+                      editingUdp
+                        ? t("如需更换目标，请填写新的 UDP 服务地址和端口。")
+                        : t(
+                            "已有服务填实际地址。留空后需让服务监听分配的端口。",
+                          )
+                    }
+                    label={t("UDP 目标（可选）")}
+                    placeholder={t(
+                      editingUdp
+                        ? "留空保留原 UDP 目标"
+                        : "留空自动分配本机空闲 UDP 端口",
+                    )}
+                    value={form.tsubasaUpstream}
+                    variant="bordered"
+                    onChange={(e) => set("tsubasaUpstream", e.target.value)}
+                  />
                 )}
                 {(form.protocol === "socks" || form.protocol === "http") && (
                   <p className="text-xs text-warning">
@@ -921,6 +898,13 @@ export function InboundFormModal({
                     </span>
                   )}
                 </button>
+                {showAdvanced && isYamabiko && (
+                  <p className="text-xs text-default-500">
+                    {t(
+                      "网关将启用 IP 转发、NAT 和 Streams。Linux 节点需要 /dev/net/tun 和 NET_ADMIN 权限。",
+                    )}
+                  </p>
+                )}
                 {showAdvanced && isTsubasa && !isYamabiko && (
                   <div className="space-y-3">
                     <Input

@@ -48,7 +48,7 @@ export function validTsubasaPassword(value: string): boolean {
   return /^[a-zA-Z0-9_-]{16,128}$/.test(value);
 }
 
-function clientEndpoint(item: InboundApiItem): string | null {
+export function clientEndpoint(item: InboundApiItem): string | null {
   const raw = item.shareAddress || item.shareHost || item.nodeServerIp;
   const port = item.sharePort || item.port;
 
