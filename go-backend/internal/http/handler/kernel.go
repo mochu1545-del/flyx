@@ -110,6 +110,7 @@ type inboundView struct {
 	AcceptProxy      bool               `json:"acceptProxyProtocol"`
 	Whitelist        bool               `json:"relayWhitelist"`
 	WhitelistExtra   string             `json:"whitelistExtra"`
+	AutoFirewall     bool               `json:"autoFirewall"`
 	Enabled          bool               `json:"enabled"`
 	UploadBytes      int64              `json:"uploadBytes"`
 	DownloadBytes    int64              `json:"downloadBytes"`
@@ -174,6 +175,7 @@ type inboundRequest struct {
 	DefaultBlock *bool `json:"defaultBlock"`
 	RateUpMbps   *int  `json:"rateUpMbps"`
 	RateDownMbps *int  `json:"rateDownMbps"`
+	AutoFirewall *bool `json:"autoFirewall"`
 	Enabled      *bool `json:"enabled"`
 }
 
@@ -657,6 +659,7 @@ func (h *Handler) inboundList(w http.ResponseWriter, r *http.Request) {
 			AcceptProxy:        row.AcceptProxyProtocol == 1,
 			Whitelist:          row.RelayWhitelist == 1,
 			WhitelistExtra:     row.WhitelistExtra,
+			AutoFirewall:       row.AutoFirewall == 1,
 			Enabled:            row.Enabled == 1,
 			UploadBytes:        row.UploadBytes,
 			DownloadBytes:      row.DownloadBytes,
@@ -977,6 +980,10 @@ func (h *Handler) inboundSave(w http.ResponseWriter, r *http.Request, update boo
 	}
 	row.RelayWhitelist = boolToInt(req.RelayWhitelist)
 	row.WhitelistExtra = strings.Join(allowExtra, ", ")
+	firewallEligible := inboundFirewallListen(row) != ""
+	if !update || req.AutoFirewall != nil {
+		row.AutoFirewall = boolToInt(firewallEligible && (req.AutoFirewall == nil || *req.AutoFirewall))
+	}
 	if req.Enabled != nil {
 		row.Enabled = boolToInt(*req.Enabled)
 	}
@@ -999,6 +1006,9 @@ func (h *Handler) inboundSave(w http.ResponseWriter, r *http.Request, update boo
 	if update && prevAcceptProxy != row.AcceptProxyProtocol {
 		warnings = h.syncRelayProxyProtocol(row)
 	}
+	if row.AutoFirewall == 1 && firewallEligible && node.Version.Valid && versionBelow(node.Version.String, 3, 12, 5) {
+		warnings = append(warnings, "自动放行入站端口需要服务器 Agent 3.12.5 或更新，请升级 Agent")
+	}
 	if err := h.applyKernel(k.ID, false); err != nil {
 		warnings = append([]string{"下发到服务器失败: " + err.Error()}, warnings...)
 	}
@@ -1011,7 +1021,7 @@ func (h *Handler) inboundSave(w http.ResponseWriter, r *http.Request, update boo
 		warnings = append(warnings, h.applyChainReferrers(row.ID)...)
 	}
 	warnings = append(warnings, h.applyChangedTargets(prevTargets, row)...)
-	data := map[string]interface{}{"id": row.ID}
+	data := map[string]interface{}{"id": row.ID, "autoFirewall": row.AutoFirewall == 1}
 	if tsubasa && in.Settings.TsubasaTUN() {
 		data["tsubasaTunAddr"] = in.Settings.TsubasaTunAddr
 	} else if tsubasa {
@@ -1756,9 +1766,13 @@ func (h *Handler) buildKernelApplyPayloadWith(k *model.NodeKernel, realmOverride
 	if err != nil {
 		return nil, "", err
 	}
-	mux, _ := h.repo.GetNodePortMux(k.NodeID)
+	mux, err := h.repo.GetNodePortMux(k.NodeID)
+	if err != nil {
+		return nil, "", err
+	}
 	inbounds := make([]kernel.Inbound, 0, len(rows))
 	ports := make([]map[string]interface{}, 0, len(rows))
+	firewall := make(map[int64]firewallListener)
 	users, trackedInbounds := h.activeUsersByInboundWithTracking(time.Now())
 	trackOnlineIPs := false
 	node, _ := h.repo.GetNodeByID(k.NodeID)
@@ -1778,7 +1792,8 @@ func (h *Handler) buildKernelApplyPayloadWith(k *model.NodeKernel, realmOverride
 				return nil, "", err
 			}
 		}
-		muxed := mux != nil && mux.Enabled == 1 && row.MuxPort > 0 && inboundEligibleForMux(in, k.KernelType, mux)
+		usesMux := inboundEligibleForMux(in, k.KernelType, mux)
+		muxed := usesMux && row.MuxPort > 0
 		if muxed {
 			in.Listen = "127.0.0.1"
 			in.Port = row.MuxPort
@@ -1796,7 +1811,13 @@ func (h *Handler) buildKernelApplyPayloadWith(k *model.NodeKernel, realmOverride
 			return nil, "", err
 		}
 		inbounds = append(inbounds, in)
-		port := map[string]interface{}{"inboundId": in.ID, "port": in.Port, "network": in.NetworkOn(k.KernelType)}
+		network := in.NetworkOn(k.KernelType)
+		port := map[string]interface{}{"inboundId": in.ID, "port": in.Port, "network": network}
+		if k.Enabled == 1 && row.AutoFirewall == 1 && row.MuxPort == 0 && !usesMux && row.NodeID == k.NodeID {
+			if listen := inboundFirewallListen(row); listen != "" {
+				firewall[in.ID] = firewallListener{Listen: listen, Port: in.Port, Network: network}
+			}
+		}
 		if lo, hi := in.HopRange(); lo > 0 {
 			port["hopFrom"], port["hopTo"] = lo, hi
 		}
@@ -1834,6 +1855,13 @@ func (h *Handler) buildKernelApplyPayloadWith(k *model.NodeKernel, realmOverride
 	if err != nil {
 		return nil, "", err
 	}
+	for i, in := range inbounds {
+		if !rendered.InboundIDs[in.ID] {
+			delete(firewall, in.ID)
+		} else if listener, ok := firewall[in.ID]; ok {
+			ports[i]["firewallListen"] = listener.Listen
+		}
+	}
 	payload := map[string]interface{}{
 		"type":     k.KernelType,
 		"version":  k.Version,
@@ -1843,6 +1871,11 @@ func (h *Handler) buildKernelApplyPayloadWith(k *model.NodeKernel, realmOverride
 		"hash":     rendered.Hash,
 		"enabled":  k.Enabled == 1 && !rendered.Idle,
 		"ports":    ports,
+	}
+	if len(firewall) > 0 {
+		payload["processHash"] = rendered.Hash
+		rendered.Hash = hashApplyPayload(map[string]interface{}{"config": rendered.Hash, "firewall": firewall})
+		payload["hash"] = rendered.Hash
 	}
 	if len(rendered.UserMarks) > 0 {
 		payload["userMarks"] = rendered.UserMarks

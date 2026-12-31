@@ -177,6 +177,9 @@ export function InboundFormModal({
     !isPortInRangeSpec(enteredPort, selectedNodePortRange);
   const shareV4 = nodeFamilyIP(selectedNode, false);
   const shareV6 = nodeFamilyIP(selectedNode, true);
+  const firewallHint = t(
+    "Agent 按协议自动放行公网监听端口，保留已有规则。云安全组需单独放行。",
+  );
 
   // Reset when the parent opens the modal with a different item.
   if (initialKey !== initial) {
@@ -674,6 +677,9 @@ export function InboundFormModal({
                     onChange={(e) => set("port", e.target.value)}
                   />
                 </div>
+                {!isEdit && !showAdvanced && form.autoFirewall && (
+                  <p className="text-xs text-default-500">{firewallHint}</p>
+                )}
                 {portOutsideServerRange && (
                   <p className="text-xs text-warning">
                     端口 {enteredPort} 不在服务器可用端口范围（
@@ -690,7 +696,7 @@ export function InboundFormModal({
                 )}
                 {isYamabiko && (
                   <p className="text-xs text-default-500">
-                    {t("服务器将作为网关，请放行入站 UDP 端口。")}
+                    {t("服务器将作为网关，客户端通过 UDP 连接。")}
                   </p>
                 )}
                 {isTsubasa && !isYamabiko && (
@@ -1539,6 +1545,32 @@ export function InboundFormModal({
                               : "决定分享和订阅中的入口地址，与出站策略独立。IPv4 / IPv6 随服务器设置更新；监听地址需支持对应类型。"}
                           </p>
                         </div>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2">
+                      <Switch
+                        aria-describedby="auto-firewall-hint"
+                        id="auto-firewall"
+                        isSelected={form.autoFirewall}
+                        size="sm"
+                        onValueChange={(v) => set("autoFirewall", v)}
+                      />
+                      <div>
+                        <label
+                          className="block text-sm"
+                          htmlFor="auto-firewall"
+                        >
+                          {t("自动放行入站端口")}
+                        </label>
+                        <p
+                          className="text-xs text-default-500"
+                          id="auto-firewall-hint"
+                        >
+                          {firewallHint}{" "}
+                          {t(
+                            "停用或删除时只回收 Agent 添加的规则。本机、内网、仅中转、白名单和自定义监听配置不自动放行。",
+                          )}
+                        </p>
                       </div>
                     </div>
                     <Input

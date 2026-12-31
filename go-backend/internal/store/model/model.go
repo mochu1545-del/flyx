@@ -674,6 +674,7 @@ type InboundBackup struct {
 	AcceptProxyProtocol int    `json:"acceptProxyProtocol"`
 	RelayWhitelist      int    `json:"relayWhitelist"`
 	WhitelistExtra      string `json:"whitelistExtra"`
+	AutoFirewall        int    `json:"autoFirewall,omitempty"`
 	Enabled             int    `json:"enabled"`
 	UploadBytes         int64  `json:"uploadBytes"`
 	DownloadBytes       int64  `json:"downloadBytes"`

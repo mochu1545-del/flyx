@@ -48,8 +48,12 @@ func (m *Manager) startGeoUpdater() {
 	go func() {
 		wait := geoFirstCheck
 		for {
-			time.Sleep(wait)
-			ctx, cancel := context.WithTimeout(context.Background(), geoTimeout)
+			select {
+			case <-m.ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+			ctx, cancel := context.WithTimeout(m.ctx, geoTimeout)
 			m.UpdateGeoData(ctx)
 			cancel()
 			wait = geoCheckEvery + time.Duration(rand.Int63n(int64(time.Hour)))
@@ -164,7 +168,7 @@ func (m *Manager) swapGeoFiles(job geoJob, staged []string) {
 
 	m.mu.Lock()
 	inst := m.instances[job.kernelType]
-	current := inst != nil && inst.binDir == job.binDir
+	current := m.ctx.Err() == nil && inst != nil && inst.binDir == job.binDir
 	m.mu.Unlock()
 	if !current {
 		// Reinstalled meanwhile: the new version brought its own files.
@@ -198,6 +202,7 @@ func (m *Manager) swapGeoFiles(job geoJob, staged []string) {
 	enabled := inst.req.Enabled
 	m.mu.Unlock()
 	if enabled {
+		defer m.reconcileInboundFirewall()
 		m.stopProcesses(inst)
 		if err := m.syncNft(); err != nil {
 			m.logGeo(job.kernelType, "分流数据已替换，但内核未启动: "+err.Error())
@@ -216,6 +221,7 @@ func (m *Manager) swapGeoFiles(job geoJob, staged []string) {
 				return
 			}
 			m.startProcesses(inst)
+			time.Sleep(startupProbeIn)
 			m.logGeo(job.kernelType, "新的分流数据无法启动内核，已恢复原来的文件")
 			return
 		}

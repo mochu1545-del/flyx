@@ -50,6 +50,7 @@ type NodeInbound struct {
 	// node, loopback, or an entry of WhitelistExtra.
 	RelayWhitelist int    `gorm:"column:relay_whitelist;not null;default:0"`
 	WhitelistExtra string `gorm:"column:whitelist_extra;type:text;not null;default:''"`
+	AutoFirewall   int    `gorm:"column:auto_firewall;not null;default:0"`
 	Enabled        int    `gorm:"not null;default:1"`
 	UploadBytes    int64  `gorm:"column:upload_bytes;not null;default:0"`
 	DownloadBytes  int64  `gorm:"column:download_bytes;not null;default:0"`

@@ -175,7 +175,7 @@ async function answer(config: InternalAxiosRequestConfig) {
   }
 
   if (bare === "node/install") {
-    const version = "3.12.4";
+    const version = "3.12.5";
     const addr = "panel.demo.flyx.dev:6365";
     const secret = "demo8f2c4a9e1b7d3f6a0c5e2b8d4f1a";
     const makeDocker = (priv: boolean) =>
@@ -393,11 +393,16 @@ async function answer(config: InternalAxiosRequestConfig) {
           (bare === "inbound/create" || bare === "inbound/update") &&
           body.protocol === "tsubasa"
         ) {
+          const inbound = {
+            id: body.id ?? id,
+            autoFirewall: body.autoFirewall,
+          };
+
           echo =
             body.settings?.tsubasaMode === "tun"
-              ? { id: body.id ?? id }
+              ? inbound
               : {
-                  id: body.id ?? id,
+                  ...inbound,
                   tsubasaUpstream:
                     body.settings?.tsubasaUpstream || "127.0.0.1:52180",
                 };

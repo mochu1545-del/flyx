@@ -40,9 +40,9 @@ func validTsubasaUpstream(target string) bool {
 }
 
 func (r ApplyRequest) validateTsubasaProcesses() error {
-	ports := make(map[string]int, len(r.Ports))
+	ports := make(map[string]Port, len(r.Ports))
 	for _, port := range r.Ports {
-		ports[fmt.Sprintf("tsubasa-%d", port.InboundID)] = port.Port
+		ports[fmt.Sprintf("tsubasa-%d", port.InboundID)] = port
 	}
 	if len(r.Processes) != len(r.Ports) || len(ports) != len(r.Ports) {
 		return fmt.Errorf("Tsubasa 进程与入站端口不匹配")
@@ -78,8 +78,10 @@ func (r ApplyRequest) validateTsubasaProcesses() error {
 		default:
 			return fmt.Errorf("Tsubasa 进程程序非法")
 		}
+		port := ports[p.Name]
 		ap, err := netip.ParseAddrPort(listen)
-		if err != nil || ap.Addr().Zone() != "" || ap.Port() == 0 || int(ap.Port()) != ports[p.Name] {
+		if err != nil || ap.Addr().Zone() != "" || ap.Port() == 0 || int(ap.Port()) != port.Port ||
+			(port.FirewallListen != "" && (port.Network != "udp" || port.FirewallListen != ap.Addr().Unmap().String())) {
 			return fmt.Errorf("Tsubasa 监听地址与入站端口不匹配")
 		}
 		delete(ports, p.Name)

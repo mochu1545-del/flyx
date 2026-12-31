@@ -60,6 +60,8 @@ type Port struct {
 	InboundID int64  `json:"inboundId"`
 	Port      int    `json:"port"`
 	Network   string `json:"network"` // "tcp", "udp" or "tcp,udp"
+	// Empty for legacy, private and mux backend listeners.
+	FirewallListen string `json:"firewallListen,omitempty"`
 	// Allow, when present, restricts the port to these source CIDRs; every
 	// other packet to it is dropped. Absent means no restriction.
 	Allow []string `json:"allow"`
@@ -84,11 +86,12 @@ type ApplyRequest struct {
 	Args     []string  `json:"args"`
 	// Processes, when set, replaces Args with several processes (Snell runs
 	// one per inbound, plus shadow-tls fronts).
-	Processes []ProcessSpec `json:"processes,omitempty"`
-	Extras    []ExtraBinary `json:"extras,omitempty"`
-	Hash      string        `json:"hash"`
-	Enabled   bool          `json:"enabled"`
-	Ports     []Port        `json:"ports"`
+	Processes   []ProcessSpec `json:"processes,omitempty"`
+	Extras      []ExtraBinary `json:"extras,omitempty"`
+	Hash        string        `json:"hash"`
+	ProcessHash string        `json:"processHash,omitempty"`
+	Enabled     bool          `json:"enabled"`
+	Ports       []Port        `json:"ports"`
 	// UserMarks are subscription users whose connections the kernel marks
 	// with userMark(id); their traffic is counted per user.
 	UserMarks []int64 `json:"userMarks,omitempty"`

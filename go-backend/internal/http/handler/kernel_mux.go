@@ -619,7 +619,7 @@ func (h *Handler) buildNodePortMuxPayload(nodeID int64) (map[string]interface{},
 			"port":    defaultPortMuxPort,
 			"routes":  []agentMuxRoutePayload{},
 		}
-		hash := hashMuxPayload(payload)
+		hash := hashApplyPayload(payload)
 		payload["hash"] = hash
 		return payload, hash, false, nil
 	}
@@ -640,6 +640,8 @@ func (h *Handler) buildNodePortMuxPayload(nodeID int64) (map[string]interface{},
 
 	routes := make([]agentMuxRoutePayload, 0)
 	seenSNI := make(map[string]bool)
+	external := parseMuxRulesJSON(mux.Rules)
+	autoFirewall := len(external) == 0 && strings.TrimSpace(mux.FallbackTarget) == ""
 	for _, row := range inbounds {
 		if row.Enabled != 1 || row.MuxPort <= 0 {
 			continue
@@ -667,10 +669,13 @@ func (h *Handler) buildNodePortMuxPayload(nodeID int64) (map[string]interface{},
 		if row.RelayWhitelist == 1 {
 			r.Allow = h.inboundAllowList(row)
 		}
+		if row.AutoFirewall != 1 || inboundFirewallListen(row) == "" || k.KernelType == kernel.TypeRealm {
+			autoFirewall = false
+		}
 		routes = append(routes, r)
 	}
 
-	for _, ext := range parseMuxRulesJSON(mux.Rules) {
+	for _, ext := range external {
 		sni := normalizeMuxSNI(ext.SNI)
 		if sni == "" || seenSNI[sni] {
 			continue
@@ -698,12 +703,15 @@ func (h *Handler) buildNodePortMuxPayload(nodeID int64) (map[string]interface{},
 		"fallbackTarget": strings.TrimSpace(mux.FallbackTarget),
 		"fallbackProxy":  mux.FallbackProxy == 1,
 	}
-	hash := hashMuxPayload(payload)
+	if autoFirewall && len(routes) > 0 && publicFirewallIP(listen) != "" {
+		payload["autoFirewall"] = true
+	}
+	hash := hashApplyPayload(payload)
 	payload["hash"] = hash
 	return payload, hash, true, nil
 }
 
-func hashMuxPayload(payload map[string]interface{}) string {
+func hashApplyPayload(payload map[string]interface{}) string {
 	b, _ := json.Marshal(payload)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])

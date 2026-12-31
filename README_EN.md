@@ -17,7 +17,7 @@ Manage servers, multi-kernel proxy nodes, relay tunnels, subscription distributi
 
 [简体中文](README.md) · **English**
 
-[**3.12.4 release notes**](doc/changelog.md) · Choose Yamabiko (TUN) or UDP forwarding when creating a Tsubasa inbound. Open Share to copy the link or command. If you are on 3.12.3, only the panel needs an update.
+[**3.12.5 release notes**](doc/changelog.md) · The agent opens the TCP or UDP ports used by new public inbounds and removes only its own rules when you disable or delete an inbound. Update the panel first, then the agents. Existing inbounds keep their settings.
 
 [🚀 Upstream Demo (Admin & User Views)](https://kure29.github.io/flyx/demo/) · [📖 Documentation](doc/guide/) · [⚡ Quick Start](doc/guide/getting-started.md) · [📦 Releases](https://github.com/mochu1545-del/flyx/releases)
 

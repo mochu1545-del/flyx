@@ -86,6 +86,10 @@ func testSSSubscriptionPort(t *testing.T, method string) {
 		Protocol: kernel.ProtocolShadowsocks, Port: 8388,
 		Settings: kernel.Settings{Method: method, SSSubscriptionUsers: true},
 	}, 0)
+	inbound.AutoFirewall = 1
+	if err := repository.SaveNodeInbound(inbound); err != nil {
+		t.Fatal(err)
+	}
 	stored, err := inboundFromModel(*inbound)
 	if err != nil {
 		t.Fatal(err)
@@ -146,15 +150,19 @@ func testSSSubscriptionPort(t *testing.T, method string) {
 	if _, err := h.chainEndpoint(inbound, nodeID); err == nil {
 		t.Fatal("metered SS must not be used as a shared chain target")
 	}
-	config := func() string {
+	config := func(listening bool) string {
 		t.Helper()
 		payload, _, err := h.buildKernelApplyPayload(xray)
 		if err != nil {
 			t.Fatal(err)
 		}
+		port := payload["ports"].([]map[string]any)[0]
+		if _, managed := port["firewallListen"]; managed != listening {
+			t.Fatalf("firewall should follow the rendered SS listener: %v", port)
+		}
 		return payload["files"].([]kernel.File)[0].Content
 	}
-	if rendered := config(); passwords[first.ID] == passwords[second.ID] ||
+	if rendered := config(true); passwords[first.ID] == passwords[second.ID] ||
 		!strings.Contains(rendered, passwords[first.ID]) || !strings.Contains(rendered, passwords[second.ID]) {
 		t.Fatal("both independent credentials must be configured")
 	}
@@ -174,7 +182,7 @@ func testSSSubscriptionPort(t *testing.T, method string) {
 			t.Fatalf("each subscription must export its own usage: %d %v", export.Code, export.Header())
 		}
 	}
-	if rendered := config(); strings.Contains(rendered, passwords[first.ID]) || !strings.Contains(rendered, passwords[second.ID]) {
+	if rendered := config(true); strings.Contains(rendered, passwords[first.ID]) || !strings.Contains(rendered, passwords[second.ID]) {
 		t.Fatal("quota should revoke only the first password")
 	}
 	second.Enabled = 0
@@ -189,7 +197,7 @@ func testSSSubscriptionPort(t *testing.T, method string) {
 	if err := repository.SaveSubscription(defaultSub); err != nil {
 		t.Fatal(err)
 	}
-	if rendered := config(); strings.Contains(rendered, `"protocol": "shadowsocks"`) {
+	if rendered := config(false); strings.Contains(rendered, `"protocol": "shadowsocks"`) {
 		t.Fatal("without active subscriptions, the SS port should not listen")
 	}
 }
