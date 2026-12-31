@@ -576,6 +576,7 @@ export interface KernelApiItem {
   synced: boolean;
   enabled: boolean;
   inboundCount: number;
+  enabledInboundCount?: number;
   updatedTime: number;
 }
 

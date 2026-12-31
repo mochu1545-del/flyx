@@ -62,19 +62,20 @@ func lockKernelApply(kernelID int64) func() {
 }
 
 type kernelView struct {
-	ID               int64  `json:"id"`
-	NodeID           int64  `json:"nodeId"`
-	NodeName         string `json:"nodeName"`
-	NodeOnline       bool   `json:"nodeOnline"`
-	KernelType       string `json:"kernelType"`
-	Version          string `json:"version"`
-	InstalledVersion string `json:"installedVersion"`
-	Status           string `json:"status"`
-	LastError        string `json:"lastError"`
-	Synced           bool   `json:"synced"`
-	Enabled          bool   `json:"enabled"`
-	InboundCount     int    `json:"inboundCount"`
-	UpdatedTime      int64  `json:"updatedTime"`
+	ID                  int64  `json:"id"`
+	NodeID              int64  `json:"nodeId"`
+	NodeName            string `json:"nodeName"`
+	NodeOnline          bool   `json:"nodeOnline"`
+	KernelType          string `json:"kernelType"`
+	Version             string `json:"version"`
+	InstalledVersion    string `json:"installedVersion"`
+	Status              string `json:"status"`
+	LastError           string `json:"lastError"`
+	Synced              bool   `json:"synced"`
+	Enabled             bool   `json:"enabled"`
+	InboundCount        int    `json:"inboundCount"`
+	EnabledInboundCount int    `json:"enabledInboundCount"`
+	UpdatedTime         int64  `json:"updatedTime"`
 }
 
 type inboundView struct {
@@ -272,8 +273,12 @@ func (h *Handler) kernelViews(nodeID int64) ([]kernelView, error) {
 		return nil, err
 	}
 	counts := make(map[int64]int)
+	enabledCounts := make(map[int64]int)
 	for _, in := range inbounds {
 		counts[in.KernelID]++
+		if in.Enabled == 1 {
+			enabledCounts[in.KernelID]++
+		}
 	}
 	nodes := make(map[int64]*model.Node)
 	views := make([]kernelView, 0, len(kernels))
@@ -284,17 +289,18 @@ func (h *Handler) kernelViews(nodeID int64) ([]kernelView, error) {
 			nodes[k.NodeID] = node
 		}
 		v := kernelView{
-			ID:               k.ID,
-			NodeID:           k.NodeID,
-			KernelType:       k.KernelType,
-			Version:          k.Version,
-			InstalledVersion: k.InstalledVersion,
-			Status:           kernelStatusOnNode(k.Status, node),
-			LastError:        k.LastError,
-			Synced:           k.ConfigHash != "" && k.ConfigHash == k.AppliedHash,
-			Enabled:          k.Enabled == 1,
-			InboundCount:     counts[k.ID],
-			UpdatedTime:      k.UpdatedTime,
+			ID:                  k.ID,
+			NodeID:              k.NodeID,
+			KernelType:          k.KernelType,
+			Version:             k.Version,
+			InstalledVersion:    k.InstalledVersion,
+			Status:              kernelStatusOnNode(k.Status, node),
+			LastError:           k.LastError,
+			Synced:              k.ConfigHash != "" && k.ConfigHash == k.AppliedHash,
+			Enabled:             k.Enabled == 1,
+			InboundCount:        counts[k.ID],
+			EnabledInboundCount: enabledCounts[k.ID],
+			UpdatedTime:         k.UpdatedTime,
 		}
 		if node != nil {
 			v.NodeName = node.Name
