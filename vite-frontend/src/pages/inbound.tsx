@@ -17,7 +17,6 @@ import {
   EyeOff,
   LayoutGrid,
   List,
-  QrCode,
   Table2,
 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -89,8 +88,7 @@ import { type NodeHubState } from "@/pages/node-hub";
 import { nodeRegionLabel } from "@/pages/node/region";
 import { RelayModal } from "@/pages/inbound/relay-modal";
 import { RemoteSourcesSection } from "@/pages/inbound/sources";
-import { QrImage, ShareModal, copyText } from "@/pages/inbound/share";
-import { tsubasaClientCommand, yamabikoLink } from "@/pages/inbound/tsubasa";
+import { ShareModal, copyText } from "@/pages/inbound/share";
 import { TagChips, TagsModal, collectTags } from "@/pages/inbound/tags";
 import {
   type InboundForm,
@@ -113,7 +111,6 @@ import {
   ModalHeader,
 } from "@/shadcn-bridge/heroui/modal";
 import { Switch } from "@/shadcn-bridge/heroui/switch";
-import { copyWithToast } from "@/utils/clipboard";
 import { formatTraffic } from "@/utils/traffic";
 import { latestProbe } from "@/utils/latest-probe";
 
@@ -179,9 +176,16 @@ function detailRows(item: InboundApiItem): Array<[string, string]> {
     const endpoint: Array<[string, string]> = [
       [t("客户端入口地址"), host],
       [t("端口"), String(item.sharePort || item.port)],
+      [t("协议"), describeInbound(item)],
     ];
 
-    if (item.settings.tsubasaMode === "tun") return endpoint;
+    if (item.settings.tsubasaMode === "tun") {
+      if (item.settings.tsubasaTunAddr) {
+        endpoint.push([t("TUN 网关地址"), item.settings.tsubasaTunAddr]);
+      }
+
+      return endpoint;
+    }
 
     return [
       ...endpoint,
@@ -284,98 +288,6 @@ function TsubasaPassword({ value }: { value: string }) {
   );
 }
 
-function YamabikoClient({ item }: { item: InboundApiItem }) {
-  const { t } = useI18n();
-  const [showQr, setShowQr] = useState(false);
-  const [manualCopy, setManualCopy] = useState(false);
-  const link = yamabikoLink(item);
-
-  if (!link) {
-    return (
-      <p className="text-sm text-warning">
-        {!item.enabled
-          ? t("请先启用此入站，再导入 Yamabiko。")
-          : !item.settings.tsubasaTunAddr
-            ? t("尚未分配 TUN 地址，请检查节点状态并刷新。")
-            : t("无法生成链接，请检查客户端入口地址、端口、TUN 地址和密码。")}
-      </p>
-    );
-  }
-
-  return (
-    <div className="space-y-3">
-      <p className="text-sm text-default-600">
-        {t("链接和二维码包含网关密码，只分享给可信的人。")}
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          className="flex-1 gap-1.5"
-          color="primary"
-          startContent={<Copy className="h-4 w-4" />}
-          onPress={async () =>
-            setManualCopy(!(await copyWithToast(link, t("已复制"))))
-          }
-        >
-          {t("复制 Yamabiko 链接")}
-        </Button>
-        <Button
-          aria-expanded={showQr}
-          className="gap-1.5"
-          startContent={<QrCode className="h-4 w-4" />}
-          variant="flat"
-          onPress={() => setShowQr((v) => !v)}
-        >
-          {t(showQr ? "隐藏二维码" : "二维码")}
-        </Button>
-      </div>
-      {manualCopy && (
-        <pre className="whitespace-pre-wrap break-all rounded-xl bg-default-100 p-3 text-xs select-all">
-          {link}
-        </pre>
-      )}
-      {showQr && (
-        <div className="flex justify-center">
-          <QrImage text={link} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function TsubasaClient({ item }: { item: InboundApiItem }) {
-  const { t } = useI18n();
-  const command = tsubasaClientCommand(item);
-
-  if (!command) {
-    return (
-      <p className="text-sm text-warning">
-        {t("无法生成命令，请编辑入站并检查客户端入口地址与端口。")}
-      </p>
-    );
-  }
-
-  return (
-    <div className="space-y-3">
-      <p className="text-sm text-default-600">
-        {t(
-          "在客户端单独设置环境变量 TSUBASA_PASSWORD，然后运行以下命令。将 WireGuard 等应用的 UDP 目标改为 127.0.0.1:15301。",
-        )}
-      </p>
-      <pre className="whitespace-pre-wrap break-all rounded-xl bg-default-100 p-3 font-mono text-xs select-all">
-        {command}
-      </pre>
-      <Button
-        color="primary"
-        size="sm"
-        startContent={<Copy className="h-4 w-4" />}
-        onPress={() => copyText(command, t("已复制"))}
-      >
-        {t("复制命令")}
-      </Button>
-    </div>
-  );
-}
-
 /** Servers first, then hand-imported nodes, then each remote source. */
 function groupKeyOf(i: InboundApiItem): string {
   if (!i.external) return String(i.nodeId);
@@ -468,8 +380,6 @@ export default function InboundPage() {
     emptyForm(null),
   );
   const [details, setDetails] = useState<InboundApiItem | null>(null);
-  const yamabikoDetails =
-    details?.protocol === "tsubasa" && details.settings.tsubasaMode === "tun";
   const [sharing, setSharing] = useState<InboundApiItem | null>(null);
   const [relaying, setRelaying] = useState<InboundApiItem | null>(null);
   const [splitting, setSplitting] = useState<InboundApiItem | null>(null);
@@ -828,9 +738,6 @@ export default function InboundPage() {
 
   const openTags = (item: InboundApiItem) =>
     setTagTarget({ ids: [item.id], tags: item.tags ?? [], title: item.name });
-
-  const openClient = (item: InboundApiItem) =>
-    isProxyInbound(item) ? setSharing(item) : setDetails(item);
 
   const openEdit = (item: InboundApiItem) => {
     setFormInitial(formFromItem(item));
@@ -1249,8 +1156,8 @@ export default function InboundPage() {
           role="presentation"
           onClick={(e) => e.stopPropagation()}
         >
-          <Button size="sm" variant="light" onPress={() => openClient(item)}>
-            {tr(isProxyInbound(item) ? "分享" : "客户端")}
+          <Button size="sm" variant="light" onPress={() => setSharing(item)}>
+            {tr("分享")}
           </Button>
           {isProxyInbound(item) && (
             <Button size="sm" variant="light" onPress={() => setRelaying(item)}>
@@ -1304,7 +1211,7 @@ export default function InboundPage() {
     probingIds,
     onToggleSelect: toggleSelect,
     onOpenSheet: setSheetFor,
-    onShare: openClient,
+    onShare: setSharing,
     onRelay: setRelaying,
     onToggleEnabled: handleToggle,
     onProbeOne: probeOne,
@@ -1767,37 +1674,34 @@ export default function InboundPage() {
               ]
             : sheetItem
               ? [
-                  ...(isProxyInbound(sheetItem)
-                    ? [
-                        {
-                          key: "share",
-                          label: tr("分享"),
-                          color: "primary" as const,
-                          onPress: () => setSharing(sheetItem),
-                        },
-                        {
-                          key: "relay",
-                          label: tr("中转"),
-                          color: "secondary" as const,
-                          onPress: () => setRelaying(sheetItem),
-                        },
-                      ]
-                    : []),
-                  ...(isProxyInbound(sheetItem) &&
-                  sheetItem.kernelType !== "snell" &&
+                  {
+                    key: "share",
+                    label: tr("分享"),
+                    color: "primary" as const,
+                    onPress: () => setSharing(sheetItem),
+                  },
+                  {
+                    key: "relay",
+                    label: tr("中转"),
+                    color: "secondary" as const,
+                    disabled: !isProxyInbound(sheetItem),
+                    onPress: () => setRelaying(sheetItem),
+                  },
+                  ...(sheetItem.kernelType !== "snell" &&
                   sheetItem.kernelType !== "mieru"
                     ? [
                         {
                           key: "split",
                           label: tr("出站"),
                           color: "success" as const,
+                          disabled: !isProxyInbound(sheetItem),
                           onPress: () => setSplitting(sheetItem),
                         },
                       ]
                     : []),
                   {
                     key: "details",
-                    label: tr(isProxyInbound(sheetItem) ? "参数" : "客户端"),
+                    label: tr("参数"),
                     onPress: () => setDetails(sheetItem),
                   },
                   {
@@ -1818,13 +1722,13 @@ export default function InboundPage() {
                   },
                   {
                     key: "regenerate",
-                    label: "换密钥",
+                    label: tr("换密钥"),
                     onPress: () =>
                       setConfirm({ action: "regenerate", item: sheetItem }),
                   },
                   {
                     key: "delete",
-                    label: "删除",
+                    label: tr("删除"),
                     color: "danger" as const,
                     onPress: () =>
                       setConfirm({ action: "delete", item: sheetItem }),
@@ -1848,7 +1752,11 @@ export default function InboundPage() {
           <div className="space-y-2">
             <div className="flex flex-wrap gap-1.5">
               <Chip color="primary" size="sm" variant="flat">
-                {describeInbound(sheetItem)}
+                {sheetItem.protocol === "tsubasa"
+                  ? sheetItem.settings.tsubasaMode === "tun"
+                    ? "Yamabiko (TUN)"
+                    : tr("UDP 转发")
+                  : describeInbound(sheetItem)}
               </Chip>
               <TagChips tags={sheetItem.tags} />
               <Chip size="sm" variant="flat">
@@ -1874,7 +1782,7 @@ export default function InboundPage() {
               )}
             </div>
             <div className="flex justify-between text-sm">
-              <span className="text-default-500">流量</span>
+              <span className="text-default-500">{tr("流量")}</span>
               <span className="tabular-nums text-xs">
                 ↑ {formatTraffic(sheetItem.uploadBytes)} · ↓{" "}
                 {formatTraffic(sheetItem.downloadBytes)}
@@ -1946,7 +1854,7 @@ export default function InboundPage() {
         isOpen={Boolean(details)}
         placement="center"
         scrollBehavior="inside"
-        size={yamabikoDetails ? "md" : "2xl"}
+        size="2xl"
         onOpenChange={(open) => !open && setDetails(null)}
       >
         <ModalContent>
@@ -1956,10 +1864,10 @@ export default function InboundPage() {
                 <h2 className="text-lg font-bold">{details?.name}</h2>
                 <p className="text-small text-default-500">
                   {details?.protocol === "tsubasa"
-                    ? yamabikoDetails
-                      ? tr("在 Yamabiko 中粘贴链接，或用手机扫码导入。")
+                    ? details.settings.tsubasaMode === "tun"
+                      ? tr("请在“分享”中复制链接或扫码导入 Yamabiko。")
                       : tr(
-                          "请确认服务正监听下方的 UDP 目标地址。客户端需单独安装同版本的 tsubasa-client。",
+                          "请确认服务正在监听下方的 UDP 目标地址。在“分享”中复制启动命令，并在客户端单独设置 TSUBASA_PASSWORD。",
                         )
                     : "手动配置客户端时使用；一般直接用“分享”或订阅导入即可"}
                 </p>
@@ -1970,7 +1878,11 @@ export default function InboundPage() {
                     detailRows(details).map(([k, v]) => (
                       <div
                         key={k}
-                        className="flex items-center justify-between gap-3 py-2"
+                        className={`flex items-center justify-between gap-3 py-2 ${
+                          k === "TSUBASA_PASSWORD"
+                            ? "max-sm:flex-wrap max-sm:gap-y-1"
+                            : ""
+                        }`}
                       >
                         <span className="text-sm text-default-500 shrink-0">
                           {k}
@@ -1996,12 +1908,6 @@ export default function InboundPage() {
                       </div>
                     ))}
                 </div>
-                {details?.protocol === "tsubasa" &&
-                  (yamabikoDetails ? (
-                    <YamabikoClient key={details.id} item={details} />
-                  ) : (
-                    <TsubasaClient item={details} />
-                  ))}
               </ModalBody>
             </>
           )}
@@ -2039,7 +1945,7 @@ export default function InboundPage() {
                     confirm.action === "regenerate"
                       ? tr(
                           confirm.item.settings.tsubasaMode === "tun"
-                            ? "将重新生成密码。请在 Yamabiko 中重新导入链接或二维码。"
+                            ? "将重新生成密码。请从“分享”获取新链接或二维码，重新导入 Yamabiko。"
                             : "将重新生成密码。请更新客户端的 TSUBASA_PASSWORD 并重启客户端。",
                         )
                       : confirm.item.external && confirm.action === "delete"

@@ -96,6 +96,7 @@ export interface InboundForm {
   nodeId: string;
   kernelType: string;
   name: string;
+  nameEdited?: boolean;
   protocol: string;
   listen: string;
   port: string;
@@ -174,6 +175,7 @@ export interface InboundForm {
 export interface Preset {
   key: string;
   label: string;
+  defaultName?: string;
   description: string;
   kernel?: string; // only offered for this kernel
   protocol: string;
@@ -183,6 +185,7 @@ export interface Preset {
   vlessEnc?: boolean;
   needsDomain?: boolean;
   certMode?: string;
+  tsubasaMode?: InboundSettings["tsubasaMode"];
 }
 
 export const PRESETS: Preset[] = [
@@ -357,13 +360,25 @@ export const PRESETS: Preset[] = [
     security: "none",
   },
   {
-    key: "tsubasa",
-    label: "Tsubasa",
-    description: "Yamabiko (TUN) / UDP 转发",
+    key: "tsubasa-tun",
+    label: "Yamabiko (TUN)",
+    description: "在“分享”中复制链接或扫码导入",
     kernel: "tsubasa",
     protocol: "tsubasa",
     transport: "udp",
     security: "none",
+    tsubasaMode: "tun",
+  },
+  {
+    key: "tsubasa-udp",
+    label: "UDP 转发",
+    defaultName: "Tsubasa UDP",
+    description: "需单独运行 tsubasa-client",
+    kernel: "tsubasa",
+    protocol: "tsubasa",
+    transport: "udp",
+    security: "none",
+    tsubasaMode: "udp",
   },
 ];
 
@@ -466,7 +481,7 @@ export function isAutoName(name: string): boolean {
 
   return (
     n === "" ||
-    PRESETS.some((p) => p.label === n) ||
+    PRESETS.some((p) => (p.defaultName ?? p.label) === n) ||
     Object.values(PROTOCOL_LABELS).includes(n)
   );
 }
@@ -477,6 +492,7 @@ export function applyPreset(
   caps: KernelCapabilitiesApiData | null,
 ): InboundForm {
   const realitySni = caps?.defaults.realitySni ?? "";
+  const canRename = !preset.tsubasaMode || (!form.id && !form.nameEdited);
   // A borrowed public site (Reality / ShadowTLS) must not leak into a TLS
   // SNI and vice versa; QUIC/AnyTLS fall back to the server default.
   const borrowed = (t: string) => t === "reality" || t === "shadowtls";
@@ -491,6 +507,7 @@ export function applyPreset(
   return {
     ...form,
     protocol: preset.protocol,
+    tsubasaMode: preset.tsubasaMode ?? form.tsubasaMode,
     ssSubscriptionUsers:
       preset.protocol === "shadowsocks" && form.ssSubscriptionUsers,
     transportType: preset.transport,
@@ -500,7 +517,10 @@ export function applyPreset(
     sni,
     certMode:
       preset.certMode ?? (form.certMode === "acme" ? "self" : form.certMode),
-    name: isAutoName(form.name) ? preset.label : form.name,
+    name:
+      canRename && isAutoName(form.name)
+        ? (preset.defaultName ?? preset.label)
+        : form.name,
   };
 }
 

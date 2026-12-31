@@ -429,12 +429,12 @@ export const EN_DICT: Record<string, string> = {
   "请先在服务器设置 IPv4 地址": "Set an IPv4 address on the server first",
   "请先在服务器设置 IPv6 地址": "Set an IPv6 address on the server first",
   "UDP 转发": "UDP forwarding",
-  "启用后，在“客户端”中复制链接或扫码导入 Yamabiko。":
-    'Once enabled, open "Client" to copy a link or scan a QR code in Yamabiko.',
-  "服务器将作为网关，启用 IP 转发、NAT 和 Streams。Linux 节点需要 /dev/net/tun 和 NET_ADMIN 权限，请放行入站 UDP 端口。":
-    "The server acts as a gateway with IP forwarding, NAT and Streams. The Linux node needs /dev/net/tun and NET_ADMIN. Allow traffic on the inbound UDP port.",
-  "UDP 转发需单独运行 tsubasa-client，不支持 Yamabiko 导入或代理订阅。":
-    "UDP forwarding requires tsubasa-client. It does not support Yamabiko imports or proxy subscriptions.",
+  "在“分享”中复制链接或扫码导入": 'Open "Share" for a link or QR code',
+  "需单独运行 tsubasa-client": "Run tsubasa-client separately",
+  "服务器将作为网关，请放行入站 UDP 端口。":
+    "The server will act as a gateway. Allow traffic on its inbound UDP port.",
+  "网关将启用 IP 转发、NAT 和 Streams。Linux 节点需要 /dev/net/tun 和 NET_ADMIN 权限。":
+    "The gateway enables IP forwarding, NAT and Streams. The Linux node needs /dev/net/tun and NET_ADMIN.",
   "UDP 目标": "UDP target",
   "UDP 目标（可选）": "UDP target (optional)",
   "留空自动分配本机空闲 UDP 端口": "Leave blank for a free local UDP port",
@@ -473,11 +473,11 @@ export const EN_DICT: Record<string, string> = {
     "Enter a valid domain or IP for the client endpoint",
   "客户端使用此地址连接服务器。": "The client connects to this address.",
   客户端: "Client",
-  "在 Yamabiko 中粘贴链接，或用手机扫码导入。":
-    "Paste the link in Yamabiko or scan the QR code on your phone.",
-  "链接和二维码包含网关密码，只分享给可信的人。":
-    "The link and QR code contain your gateway password. Share only with people you trust.",
-  "复制 Yamabiko 链接": "Copy Yamabiko link",
+  直连: "Direct",
+  复制链接: "Copy link",
+  链接已复制: "Link copied",
+  "复制链接或扫码导入 Yamabiko。链接含密码，只分享给可信的人。":
+    "Copy the link or scan the QR code in Yamabiko. The link contains your password. Share it only with people you trust.",
   "复制{field}": "Copy {field}",
   "切换模式后，原客户端配置将失效。未指定新密码时会自动生成。":
     "Switching modes invalidates existing client configurations. A new password is generated unless you provide one.",
@@ -487,14 +487,19 @@ export const EN_DICT: Record<string, string> = {
     "No TUN address has been assigned yet. Check the node status and refresh.",
   "无法生成链接，请检查客户端入口地址、端口、TUN 地址和密码。":
     "Cannot generate a link. Check the client endpoint, port, TUN address and password.",
-  "将重新生成密码。请在 Yamabiko 中重新导入链接或二维码。":
-    "This generates a new password. Import the new link or QR code in Yamabiko.",
-  "请确认服务正监听下方的 UDP 目标地址。客户端需单独安装同版本的 tsubasa-client。":
-    "Make sure your service is listening on the UDP target below. Install the matching version of tsubasa-client on the client device.",
+  协议: "Protocol",
+  换密钥: "Rotate key",
+  "TUN 网关地址": "TUN gateway",
+  "将重新生成密码。请从“分享”获取新链接或二维码，重新导入 Yamabiko。":
+    'This generates a new password. Open "Share" and import the new link or QR code into Yamabiko.',
+  "请在“分享”中复制链接或扫码导入 Yamabiko。":
+    'Open "Share" to copy the link or scan the QR code in Yamabiko.',
+  "请确认服务正在监听下方的 UDP 目标地址。在“分享”中复制启动命令，并在客户端单独设置 TSUBASA_PASSWORD。":
+    'Check that your service listens on the UDP target below. Copy the command from "Share" and set TSUBASA_PASSWORD on the client.',
   "无法生成命令，请编辑入站并检查客户端入口地址与端口。":
     "Cannot generate a command. Edit the inbound and check the client endpoint and port.",
-  "在客户端单独设置环境变量 TSUBASA_PASSWORD，然后运行以下命令。将 WireGuard 等应用的 UDP 目标改为 127.0.0.1:15301。":
-    "Set the TSUBASA_PASSWORD environment variable separately on the client, then run this command. Point your UDP app, such as WireGuard, to 127.0.0.1:15301.",
+  "先在“参数”中复制密码，在客户端设置 TSUBASA_PASSWORD 后运行命令。":
+    'Copy the password from "Details". Set TSUBASA_PASSWORD on the client before running the command.',
   "将重新生成密码。请更新客户端的 TSUBASA_PASSWORD 并重启客户端。":
     "This generates a new password. Update TSUBASA_PASSWORD and restart the client.",
   "搜索名称、服务器、协议、端口、标签":
