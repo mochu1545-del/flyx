@@ -34,7 +34,7 @@
 
 **在 Yamabiko 中粘贴 `tsubasa://` 链接或扫码导入。** 如果 **客户端** 显示 `tsubasa-client -listen …`，你打开的是 UDP 转发入站。这条命令供终端运行，无法导入 Yamabiko。
 
-FLYX 3.12.2 的 Tsubasa 仅支持 UDP 转发。要用 Yamabiko，先将面板和节点 Agent 都升级到支持 TUN 的配套版本。升级不会改变已有入站。
+FLYX 3.12.2 的 Tsubasa 仅支持 UDP 转发。要用 Yamabiko，先将面板和对应节点 Agent 都[升级](./upgrade.md)到 3.12.3 或更高版本。升级不会改变已有入站。
 
 要保留原服务，请另建 [Yamabiko 入站](#用-yamabiko-连接)。也可以在 **编辑** 中手动切换模式。切换后保存会默认生成新密码，原客户端配置随即失效。编辑同一模式时，密码留空会保留原密码。
 

@@ -16,7 +16,7 @@ hero:
       text: 在线演示
       link: https://kure29.github.io/flyx/demo/
     - theme: alt
-      text: 3.12.2 更新说明
+      text: 3.12.3 更新说明
       link: /changelog
     - theme: alt
       text: 基本概念
