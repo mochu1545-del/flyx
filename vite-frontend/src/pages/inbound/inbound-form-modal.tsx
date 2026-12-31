@@ -151,9 +151,9 @@ export function InboundFormModal({
   const [form, setForm] = useState<InboundForm>(initial);
   const [initialKey, setInitialKey] = useState(initial);
   const [saving, setSaving] = useState(false);
-  // New inbounds show only the essentials; editing opens the details.
   const advancedOpen = (f: InboundForm) =>
-    Boolean(f.id) || f.outboundIpStrategy !== "auto";
+    f.protocol !== "tsubasa" &&
+    (Boolean(f.id) || f.outboundIpStrategy !== "auto");
   const [showAdvanced, setShowAdvanced] = useState(() => advancedOpen(initial));
   const [showAllPresets, setShowAllPresets] = useState(false);
   const isEdit = Boolean(initial.id);
@@ -338,7 +338,10 @@ export function InboundFormModal({
       }
     }
     if (isTsubasa) {
-      if (!validTsubasaUpstream(form.tsubasaUpstream)) {
+      if (
+        form.tsubasaUpstream.trim() &&
+        !validTsubasaUpstream(form.tsubasaUpstream)
+      ) {
         return t("请输入有效的 UDP 目标地址和端口，例如 127.0.0.1:51820");
       }
       if (form.password && !/^[a-zA-Z0-9_-]{16,128}$/.test(form.password)) {
@@ -452,14 +455,30 @@ export function InboundFormModal({
 
           return;
         }
-        toast.error(res.msg || "保存失败");
+        toast.error(res.msg || t("保存失败"));
 
         return;
       }
+      const assignedTarget =
+        isTsubasa &&
+        !isEdit &&
+        !form.tsubasaUpstream.trim() &&
+        res.data?.tsubasaUpstream;
+      const notice = assignedTarget
+        ? t("UDP 目标已分配为 {target}，请让本机服务监听此端口。", {
+            target: assignedTarget,
+          })
+        : "";
+
       if (res.msg && res.msg !== "操作成功") {
-        toast(res.msg, { icon: "⚠️", duration: 6000 });
+        toast(notice ? `${res.msg}\n${notice}` : res.msg, {
+          icon: "⚠️",
+          duration: 6000,
+        });
+      } else if (notice) {
+        toast.success(notice, { duration: 8000 });
       } else {
-        toast.success(isEdit ? "已保存并下发" : "已创建并下发");
+        toast.success(t(isEdit ? "已保存并下发" : "已创建并下发"));
       }
       onOpenChange(false);
       onSaved();
@@ -638,46 +657,28 @@ export function InboundFormModal({
                 )}
 
                 {isTsubasa && (
-                  <div className="space-y-3 rounded-lg border border-divider p-3">
-                    <p className="text-sm text-default-600">
-                      {t(
-                        "为 WireGuard 等 UDP 服务提供外层隧道。客户端需单独运行 tsubasa-client，不支持代理订阅。",
-                      )}
-                    </p>
+                  <div className="space-y-2">
                     <Input
-                      isRequired
-                      description={t(
-                        "填写服务器能访问的 UDP 服务地址。IPv6 请使用 [::1]:51820 这样的格式。",
+                      description={
+                        isEdit
+                          ? t("如需更换目标，请填写新的 UDP 服务地址和端口。")
+                          : t(
+                              "已有服务填实际地址。留空后需让服务监听分配的端口。",
+                            )
+                      }
+                      label={t("UDP 目标（可选）")}
+                      placeholder={t(
+                        isEdit
+                          ? "留空保留原 UDP 目标"
+                          : "留空自动分配本机空闲 UDP 端口",
                       )}
-                      label={t("UDP 目标")}
-                      placeholder="127.0.0.1:51820"
                       value={form.tsubasaUpstream}
                       variant="bordered"
                       onChange={(e) => set("tsubasaUpstream", e.target.value)}
                     />
-                    <Input
-                      autoComplete="new-password"
-                      description={t(
-                        "密码须为 16 至 128 位，只能使用英文字母、数字、下划线和连字符",
-                      )}
-                      label={t("密码")}
-                      placeholder={t("留空自动生成")}
-                      type="password"
-                      value={form.password}
-                      variant="bordered"
-                      onChange={(e) => set("password", e.target.value)}
-                    />
-                    <div className="flex items-center gap-2">
-                      <Switch
-                        id="tsubasa-fec"
-                        isSelected={form.tsubasaFec}
-                        size="sm"
-                        onValueChange={(v) => set("tsubasaFec", v)}
-                      />
-                      <label className="text-sm" htmlFor="tsubasa-fec">
-                        {t("前向纠错（FEC），两端设置需一致")}
-                      </label>
-                    </div>
+                    <p className="text-xs text-default-500">
+                      {t("客户端需单独运行 tsubasa-client，不支持代理订阅。")}
+                    </p>
                   </div>
                 )}
                 {(form.protocol === "socks" || form.protocol === "http") && (
@@ -842,13 +843,50 @@ export function InboundFormModal({
                   <ChevronRight
                     className={`h-4 w-4 transition-transform ${showAdvanced ? "rotate-90" : ""}`}
                   />
-                  {isTsubasa ? t("监听地址、客户端入口与备注") : "高级设置"}
+                  {t("高级设置")}
+                  {isTsubasa && !showAdvanced && (
+                    <span className="ml-1 whitespace-normal text-left text-xs">
+                      {t(
+                        isEdit || form.password ? "密码已设置" : "密码自动生成",
+                      )}{" "}
+                      · {t(form.tsubasaFec ? "FEC 已开启" : "FEC 已关闭")}
+                    </span>
+                  )}
                   {!isTsubasa && !showAdvanced && (
                     <span className="hidden text-xs text-default-400 sm:inline">
                       （协议、传输、UUID、密钥、监听、中转与限速；留空自动生成）
                     </span>
                   )}
                 </button>
+                {showAdvanced && isTsubasa && (
+                  <div className="space-y-3">
+                    <Input
+                      autoComplete="new-password"
+                      description={t(
+                        "密码须为 16 至 128 位，只能使用英文字母、数字、下划线和连字符",
+                      )}
+                      label={t("密码")}
+                      placeholder={t(
+                        isEdit ? "留空保持原密码" : "留空自动生成",
+                      )}
+                      type="password"
+                      value={form.password}
+                      variant="bordered"
+                      onChange={(e) => set("password", e.target.value)}
+                    />
+                    <div className="flex items-center gap-2">
+                      <Switch
+                        id="tsubasa-fec"
+                        isSelected={form.tsubasaFec}
+                        size="sm"
+                        onValueChange={(v) => set("tsubasaFec", v)}
+                      />
+                      <label className="text-sm" htmlFor="tsubasa-fec">
+                        {t("前向纠错（FEC），两端设置需一致")}
+                      </label>
+                    </div>
+                  </div>
+                )}
                 {showAdvanced && !isTsubasa && (
                   <div className="space-y-4">
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

@@ -1889,7 +1889,7 @@ export default function InboundPage() {
                 <p className="text-small text-default-500">
                   {details?.protocol === "tsubasa"
                     ? tr(
-                        "Tsubasa 仅提供 UDP 隧道，请单独安装同版本的 tsubasa-client。",
+                        "请确认服务正监听下方的 UDP 目标地址。客户端需单独安装同版本的 tsubasa-client。",
                       )
                     : "手动配置客户端时使用；一般直接用“分享”或订阅导入即可"}
                 </p>

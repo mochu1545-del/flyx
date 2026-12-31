@@ -127,12 +127,12 @@ export function KernelPanel({
     items: { version: string; prerelease: boolean }[];
     error: string;
   } | null>(null);
-  const [customVersion, setCustomVersion] = useState(false);
   const [installOpen, setInstallOpen] = useState(false);
   const [installForm, setInstallForm] = useState({
     nodeId: "",
     kernelType: "xray",
     version: "latest",
+    customVersion: false,
   });
   const [installing, setInstalling] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -158,6 +158,7 @@ export function KernelPanel({
       nodeId: String(installRequest.nodeId),
       kernelType: installRequest.kernelType,
       version: "latest",
+      customVersion: false,
     });
     setInstallOpen(true);
     onInstallRequestHandled();
@@ -169,6 +170,7 @@ export function KernelPanel({
   );
 
   const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const isTsubasa = installForm.kernelType === "tsubasa";
   const pinnedVersions = capsByType.get(installForm.kernelType)?.versions ?? [];
   const selectedVersion =
     pinnedVersions.length && !pinnedVersions.includes(installForm.version)
@@ -190,6 +192,7 @@ export function KernelPanel({
       nodeId: nodeId ? String(nodeId) : "",
       kernelType,
       version: capsByType.get(kernelType)?.versions?.[0] ?? "latest",
+      customVersion: false,
     });
     setInstallOpen(true);
   };
@@ -210,7 +213,7 @@ export function KernelPanel({
 
       if (res.code === 0) {
         toast.success(
-          installForm.kernelType === "tsubasa"
+          isTsubasa
             ? t("Tsubasa 已安装，启用入站后启动服务")
             : t("内核已安装并启动"),
         );
@@ -298,32 +301,43 @@ export function KernelPanel({
 
   const installNodeOptions = eligibleNodes(nodes);
   const versionListType =
-    installOpen && !capsByType.get(installForm.kernelType)?.versions?.length
-      ? installForm.kernelType
-      : "";
+    installOpen && !pinnedVersions.length ? installForm.kernelType : "";
+  const currentReleases = releases?.type === versionListType ? releases : null;
+  const releaseItems = currentReleases?.items ?? [];
+  const hasReleases = releaseItems.length > 0;
+  const showVersionSelect = isTsubasa || hasReleases;
 
   useEffect(() => {
-    if (!versionListType || releases?.type === versionListType) return;
-    setCustomVersion(false);
-    getKernelVersions(versionListType)
-      .then((res) =>
-        setReleases({
-          type: versionListType,
-          items: res.code === 0 ? res.data || [] : [],
-          error: res.code === 0 ? "" : res.msg || t("获取版本列表失败"),
-        }),
-      )
-      .catch(() =>
-        setReleases({
-          type: versionListType,
-          items: [],
-          error: t("获取版本列表失败"),
-        }),
-      );
-  }, [versionListType, releases?.type, t]);
+    if (!versionListType || hasReleases) return;
+    let stale = false;
 
-  const releaseItems =
-    releases?.type === installForm.kernelType ? releases.items : [];
+    setReleases(null);
+    getKernelVersions(versionListType)
+      .catch(() => null)
+      .then((res) => {
+        if (stale) return;
+        setReleases({
+          type: versionListType,
+          items: res?.code === 0 ? res.data || [] : [],
+          error: res?.code === 0 ? "" : res?.msg || t("获取版本列表失败"),
+        });
+      });
+
+    return () => {
+      stale = true;
+    };
+  }, [versionListType, hasReleases, t]);
+
+  const versionHint = () => {
+    if (!isTsubasa) return t("最新版出问题时可以选旧版本；预发布版不建议使用");
+    if (!currentReleases) return t("正在获取版本列表…");
+    if (!hasReleases)
+      return t("{error}，可选择“手动输入…”并填写 314.03。", {
+        error: currentReleases.error || t("暂无可选的稳定版"),
+      });
+
+    return t("推荐使用最新版，旧版可能缺少安全修复。");
+  };
 
   // Summary metrics across all installed kernels
   const runningCount = kernels.filter(
@@ -872,6 +886,7 @@ export function KernelPanel({
                       setInstallForm((p) => ({
                         ...p,
                         kernelType: String(Array.from(keys)[0] ?? "xray"),
+                        customVersion: false,
                         version:
                           capsByType.get(String(Array.from(keys)[0]))
                             ?.versions?.[0] ?? "latest",
@@ -895,24 +910,18 @@ export function KernelPanel({
                         </SelectItem>
                       ))}
                   </Select>
-                  {installForm.kernelType === "tsubasa" && (
+                  {isTsubasa && (
                     <p className="rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning-700 dark:text-warning-400">
                       {t(
-                        "请为 Linux 内核安装 CVE-2026-157840 安全更新。仅在启用入站且 nftables 可用时，Agent 才会尝试临时缓解。",
+                        "请修补 Linux 内核漏洞 CVE-2026-157840。启用入站且 nftables 可用时，Agent 才会尝试临时缓解。",
                       )}
                     </p>
                   )}
                   {pinnedVersions.length > 0 ? (
                     <Select
-                      description={
-                        installForm.kernelType === "tsubasa"
-                          ? t(
-                              "仅安装 Linux amd64 / arm64 服务端。请先升级节点上的 flyx-agent。官方采用 PolyForm Noncommercial 1.0.0 许可，商用需另行授权。",
-                            )
-                          : t(
-                              "官方渠道不提供校验文件，仅开放已核对 SHA256 的版本",
-                            )
-                      }
+                      description={t(
+                        "官方渠道不提供校验文件，仅开放已核对 SHA256 的版本",
+                      )}
                       label={t("版本")}
                       selectedKeys={[selectedVersion]}
                       onSelectionChange={(keys) =>
@@ -936,27 +945,23 @@ export function KernelPanel({
                     </Select>
                   ) : (
                     <>
-                      {releaseItems.length > 0 && (
+                      {showVersionSelect && (
                         <Select
-                          description={t(
-                            "最新版出问题时可以选旧版本；预发布版不建议使用",
-                          )}
+                          description={versionHint()}
                           label={t("版本")}
                           selectedKeys={[
-                            customVersion
+                            installForm.customVersion
                               ? "custom"
-                              : installForm.version === "latest" ||
-                                  !installForm.version
-                                ? "latest"
-                                : installForm.version,
+                              : installForm.version || "latest",
                           ]}
                           onSelectionChange={(keys) => {
                             const v = String(Array.from(keys)[0] ?? "latest");
 
-                            setCustomVersion(v === "custom");
-                            if (v !== "custom") {
-                              setInstallForm((p) => ({ ...p, version: v }));
-                            }
+                            setInstallForm((p) => ({
+                              ...p,
+                              customVersion: v === "custom",
+                              version: v === "custom" ? p.version : v,
+                            }));
                           }}
                         >
                           {[
@@ -986,20 +991,18 @@ export function KernelPanel({
                           ]}
                         </Select>
                       )}
-                      {(releaseItems.length === 0 || customVersion) && (
+                      {(!showVersionSelect || installForm.customVersion) && (
                         <Input
                           description={
-                            releases?.error && releaseItems.length === 0
+                            currentReleases?.error && !showVersionSelect
                               ? t(
                                   "{error}，可手动填写版本号，latest 表示最新版",
-                                  { error: releases.error },
+                                  { error: currentReleases.error },
                                 )
                               : t("latest 表示最新版，也可填写具体版本号")
                           }
                           label={
-                            releaseItems.length > 0
-                              ? t("自定义版本")
-                              : t("版本")
+                            showVersionSelect ? t("自定义版本") : t("版本")
                           }
                           value={installForm.version}
                           variant="bordered"
@@ -1012,6 +1015,13 @@ export function KernelPanel({
                         />
                       )}
                     </>
+                  )}
+                  {isTsubasa && (
+                    <p className="text-xs text-default-500">
+                      {t(
+                        "仅支持 Linux amd64 / arm64 服务端。请先升级 flyx-agent。PolyForm Noncommercial 1.0.0 许可，商用需另行授权。",
+                      )}
+                    </p>
                   )}
                 </div>
               </ModalBody>

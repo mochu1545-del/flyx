@@ -865,12 +865,14 @@ export const saveNodePortMux = (data: NodePortMuxSavePayload) =>
   Network.post<NodePortMuxApiData>("/node/port-mux/save", data);
 export const getInboundList = () =>
   Network.post<InboundApiItem[]>("/inbound/list");
+type InboundMutationResult = { id: number; tsubasaUpstream?: string };
+
 export const createInbound = (data: InboundMutationPayload) =>
-  Network.post<{ id: number }>("/inbound/create", data, {
+  Network.post<InboundMutationResult>("/inbound/create", data, {
     timeout: 120 * 1000,
   });
 export const updateInbound = (data: InboundMutationPayload) =>
-  Network.post<{ id: number }>("/inbound/update", data, {
+  Network.post<InboundMutationResult>("/inbound/update", data, {
     timeout: 120 * 1000,
   });
 export const deleteInbound = (id: number) =>
