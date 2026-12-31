@@ -10,7 +10,7 @@ RUN corepack enable pnpm && pnpm install --frozen-lockfile
 COPY vite-frontend/ ./
 RUN pnpm run build:status-theme
 
-FROM --platform=$BUILDPLATFORM golang:1.25-bookworm AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm AS builder
 WORKDIR /src
 
 COPY go-backend/go.mod go-backend/go.sum ./
