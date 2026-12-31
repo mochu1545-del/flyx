@@ -431,8 +431,8 @@ export const EN_DICT: Record<string, string> = {
   "UDP 转发": "UDP forwarding",
   "在“分享”中复制链接或扫码导入": 'Open "Share" for a link or QR code',
   "需单独运行 tsubasa-client": "Run tsubasa-client separately",
-  "服务器将作为网关，请放行入站 UDP 端口。":
-    "The server will act as a gateway. Allow traffic on its inbound UDP port.",
+  "服务器将作为网关，客户端通过 UDP 连接。":
+    "The server acts as a gateway. Clients connect over UDP.",
   "网关将启用 IP 转发、NAT 和 Streams。Linux 节点需要 /dev/net/tun 和 NET_ADMIN 权限。":
     "The gateway enables IP forwarding, NAT and Streams. The Linux node needs /dev/net/tun and NET_ADMIN.",
   "UDP 目标": "UDP target",
@@ -458,6 +458,11 @@ export const EN_DICT: Record<string, string> = {
   "FEC 已关闭": "FEC off",
   监听地址: "Listen address",
   "默认 :: 监听所有地址": "The default :: listens on all addresses",
+  自动放行入站端口: "Automatically open the inbound port",
+  "Agent 按协议自动放行公网监听端口，保留已有规则。云安全组需单独放行。":
+    "The agent opens the public port for the protocols in use and preserves existing firewall rules. Configure cloud security groups separately.",
+  "停用或删除时只回收 Agent 添加的规则。本机、内网、仅中转、白名单和自定义监听配置不自动放行。":
+    "Stopping or deleting an inbound removes only the rules the agent added. Local, private, relay-only, allowlisted and overridden listeners are excluded.",
   "如果公网 UDP 端口不同，请填写映射后的端口。":
     "If the public UDP port differs, enter the mapped port.",
   "客户端入口端口（可选）": "Client endpoint port (optional)",

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -35,6 +36,7 @@ type MuxRoute struct {
 // MuxConfig is the KernelMuxApply command payload.
 type MuxConfig struct {
 	Enabled        bool       `json:"enabled"`
+	AutoFirewall   bool       `json:"autoFirewall,omitempty"`
 	Listen         string     `json:"listen"`
 	Port           int        `json:"port"`
 	Routes         []MuxRoute `json:"routes"`
@@ -253,6 +255,7 @@ func (s *sniMux) apply(cfg MuxConfig) (MuxState, error) {
 	if err != nil {
 		return s.state(), err
 	}
+	cfg.Routes = slices.Clone(cfg.Routes)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

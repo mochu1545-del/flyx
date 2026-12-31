@@ -64,6 +64,9 @@ func TestRealmForwardRenderAndTraffic(t *testing.T) {
 	if len(ports) != 1 || ports[0]["inboundId"] != kernel.RealmCounterID(forward.ID) || ports[0]["port"] != 20000 {
 		t.Fatalf("ports = %v", ports)
 	}
+	if _, managed := ports[0]["firewallListen"]; managed {
+		t.Fatal("realm forwards must not request an inbound firewall rule")
+	}
 	if payload["enabled"] != true {
 		t.Fatal("realm with a forward should run")
 	}

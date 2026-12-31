@@ -1,9 +1,12 @@
 package kernel
 
 import (
+	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -32,14 +35,18 @@ type instance struct {
 // Status stays responsive meanwhile.
 type Manager struct {
 	baseDir string
+	ctx     context.Context
+	cancel  context.CancelFunc
 
-	applyMu     sync.Mutex
-	mu          sync.Mutex
-	restoreOnce sync.Once
-	instances   map[string]*instance
-	nft         *nftCounters
-	onlineIPs   *onlineIPTracker
-	mux         *sniMux
+	applyMu         sync.Mutex
+	mu              sync.Mutex
+	restoreOnce     sync.Once
+	instances       map[string]*instance
+	nft             *nftCounters
+	onlineIPs       *onlineIPTracker
+	mux             *sniMux
+	firewallSync    func(string, []firewallPort) error
+	lastFirewallErr string
 	// lastNftErr is the last nftables sync failure logged (guarded by mu).
 	lastNftErr       string
 	mitigationWarned bool
@@ -64,12 +71,16 @@ func Default() *Manager {
 }
 
 func NewManager(baseDir string) *Manager {
+	ctx, cancel := context.WithCancel(context.Background())
 	return &Manager{
-		baseDir:   baseDir,
-		instances: make(map[string]*instance),
-		nft:       newNftCounters(baseDir),
-		onlineIPs: newOnlineIPTracker(),
-		mux:       newSNIMux(),
+		baseDir:      baseDir,
+		ctx:          ctx,
+		cancel:       cancel,
+		firewallSync: syncInboundFirewall,
+		instances:    make(map[string]*instance),
+		nft:          newNftCounters(baseDir),
+		onlineIPs:    newOnlineIPTracker(),
+		mux:          newSNIMux(),
 	}
 }
 
@@ -87,18 +98,29 @@ func (m *Manager) binDir(t, version string) string {
 func (m *Manager) Restore() {
 	m.restoreOnce.Do(func() {
 		m.restore()
+		go m.watchInboundFirewall()
 		m.startGeoUpdater()
 	})
 }
 
 func (m *Manager) restore() {
+	m.applyMu.Lock()
+	defer m.applyMu.Unlock()
+	if m.ctx.Err() != nil {
+		return
+	}
+	defer m.reconcileInboundFirewall()
+
 	if b, err := os.ReadFile(m.statePath()); err == nil {
 		var reqs []ApplyRequest
 		if err := json.Unmarshal(b, &reqs); err != nil {
 			fmt.Printf("⚠️ 内核状态文件损坏: %v\n", err)
 		} else {
 			for _, req := range reqs {
-				if _, err := m.Apply(req); err != nil {
+				if m.ctx.Err() != nil {
+					return
+				}
+				if _, err := m.apply(req); err != nil {
 					fmt.Printf("⚠️ 恢复内核 %s 失败: %v\n", req.Type, err)
 				}
 			}
@@ -143,6 +165,13 @@ func (m *Manager) persistMux(cfg MuxConfig) {
 // ApplyMux starts, hot-reloads, or stops the node's TCP SNI multiplexer and
 // persists the configuration so it survives agent restarts.
 func (m *Manager) ApplyMux(cfg MuxConfig) (MuxState, error) {
+	m.applyMu.Lock()
+	defer m.applyMu.Unlock()
+	if err := m.ctx.Err(); err != nil {
+		return MuxState{}, err
+	}
+	defer m.reconcileInboundFirewall()
+
 	st, err := m.mux.apply(cfg)
 	if err == nil {
 		m.persistMux(m.mux.config())
@@ -259,11 +288,23 @@ func (m *Manager) ensureBinary(inst *instance, label string, d *Download, dir st
 // Apply installs (if needed), writes the configuration and makes the
 // processes match req.Enabled. Unchanged running kernels are left alone.
 func (m *Manager) Apply(req ApplyRequest) (State, error) {
+	m.applyMu.Lock()
+	defer m.applyMu.Unlock()
+	if err := m.ctx.Err(); err != nil {
+		return State{}, err
+	}
+	defer m.reconcileInboundFirewall()
+	return m.apply(req)
+}
+
+func (r *ApplyRequest) effectiveProcessHash() string {
+	return cmp.Or(r.ProcessHash, r.Hash)
+}
+
+func (m *Manager) apply(req ApplyRequest) (State, error) {
 	if err := req.validate(); err != nil {
 		return State{}, err
 	}
-	m.applyMu.Lock()
-	defer m.applyMu.Unlock()
 
 	m.mu.Lock()
 	inst := m.instances[req.Type]
@@ -320,7 +361,8 @@ func (m *Manager) Apply(req ApplyRequest) (State, error) {
 	}
 
 	m.mu.Lock()
-	changed := inst.req.Hash != req.Hash || inst.bins[""] != mainBin || len(inst.bins) != len(bins)
+	changed := inst.req.effectiveProcessHash() != req.effectiveProcessHash() ||
+		inst.bins[""] != mainBin || len(inst.bins) != len(bins)
 	running := len(inst.procs) > 0
 	for _, p := range inst.procs {
 		if r, _, _, _, _ := p.snapshot(); !r {
@@ -328,6 +370,7 @@ func (m *Manager) Apply(req ApplyRequest) (State, error) {
 		}
 	}
 	prev := prevApply{req: inst.req, binDir: inst.binDir, bins: inst.bins, version: inst.version, files: prevFiles}
+	req.Ports = slices.Clone(req.Ports)
 	inst.req = req
 	inst.binDir = binDir
 	inst.bins = bins
@@ -542,6 +585,10 @@ func (m *Manager) stopProcesses(inst *instance) {
 func (m *Manager) Control(kernelType, action string) (State, error) {
 	m.applyMu.Lock()
 	defer m.applyMu.Unlock()
+	if err := m.ctx.Err(); err != nil {
+		return State{}, err
+	}
+	defer m.reconcileInboundFirewall()
 
 	m.mu.Lock()
 	inst := m.instances[kernelType]
@@ -685,16 +732,21 @@ func (m *Manager) Status(logsFor string) Status {
 	return out
 }
 
-// Shutdown stops every kernel process; the persisted state is kept so the
-// next agent start restores them.
 // Uninstall stops every kernel and removes the agent's nftables tables, whose
 // counters, whitelists and port hopping would otherwise outlive the agent.
 func (m *Manager) Uninstall() error {
-	m.Shutdown()
-	return m.nft.removeTables()
+	return errors.Join(m.shutdown(), m.nft.removeTables())
 }
 
+// Shutdown stops every kernel process and keeps the persisted state for restore.
 func (m *Manager) Shutdown() {
+	_ = m.shutdown()
+}
+
+func (m *Manager) shutdown() error {
+	m.cancel()
+	m.applyMu.Lock()
+	defer m.applyMu.Unlock()
 	if m.mux != nil {
 		m.mux.stop()
 	}
@@ -713,6 +765,7 @@ func (m *Manager) Shutdown() {
 		}(inst)
 	}
 	wg.Wait()
+	return m.reconcileInboundFirewall()
 }
 
 func detectVersion(bin string, args []string) string {

@@ -1907,6 +1907,14 @@ export default function InboundPage() {
                         </div>
                       </div>
                     ))}
+                  {details && !details.external && (
+                    <div className="flex items-center justify-between gap-3 py-2 text-sm">
+                      <span className="text-default-500">
+                        {tr("自动放行入站端口")}
+                      </span>
+                      {tr(details.autoFirewall === true ? "已开启" : "未开启")}
+                    </div>
+                  )}
                 </div>
               </ModalBody>
             </>

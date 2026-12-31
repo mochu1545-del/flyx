@@ -17,7 +17,7 @@
 
 **简体中文** · [English](README_EN.md)
 
-[**3.12.4 更新说明**](doc/changelog.md) · 新建 Tsubasa 入站时可直接选 Yamabiko (TUN) 或 UDP 转发模板。点「分享」复制链接或命令。从 3.12.3 升级只需更新面板。
+[**3.12.5 更新说明**](doc/changelog.md) · 新建公开入站时，Agent 按协议放行主机端口，停用或删除时只回收自己添加的规则。请先升级面板，再升级节点 Agent。已有入站默认不变。
 
 [🚀 上游演示（支持管理员/用户双视角）](https://kure29.github.io/flyx/demo/) · [📖 使用文档](doc/guide/) · [⚡ 快速上手](doc/guide/getting-started.md) · [📦 下载发布](https://github.com/mochu1545-del/flyx/releases)
 

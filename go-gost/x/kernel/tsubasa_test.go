@@ -46,6 +46,7 @@ func TestTsubasaAdapter(t *testing.T) {
 		"wrong binary":         func(r *ApplyRequest) { r.Download.BinName = "tsubasa-tun" },
 		"wrong architecture":   func(r *ApplyRequest) { r.Download.ArchMap = map[string]string{"arm": "amd64"} },
 		"tcp":                  func(r *ApplyRequest) { r.Ports[0].Network = "tcp" },
+		"firewall address":     func(r *ApplyRequest) { r.Ports[0].FirewallListen = "192.0.2.1" },
 		"hopping":              func(r *ApplyRequest) { r.Ports[0].HopFrom = 5000; r.Ports[0].HopTo = 5500 },
 		"firewall":             func(r *ApplyRequest) { r.Processes[0].Args[6] = "-firewall=true" },
 		"additional flag":      func(r *ApplyRequest) { r.Processes[0].Args = append(r.Processes[0].Args, "-tun") },

@@ -109,6 +109,9 @@ func TestKernelInboundLifecycleContract(t *testing.T) {
 		t.Fatalf("list: %+v", list)
 	}
 	item := items[0].(map[string]interface{})
+	if item["autoFirewall"] != true || create.Data.(map[string]interface{})["autoFirewall"] != true {
+		t.Fatal("new public inbounds default to automatic firewall management")
+	}
 	settings := item["settings"].(map[string]interface{})
 	security := item["security"].(map[string]interface{})
 	firstUUID := valueAsString(settings["uuid"])

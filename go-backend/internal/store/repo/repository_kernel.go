@@ -220,11 +220,20 @@ func (r *Repository) GetNodeInbound(id int64) (*model.NodeInbound, error) {
 	return &in, err
 }
 
+// Override GORM's default:1 on insert so an explicitly disabled inbound
+// cannot become live before the panel sends the first configuration.
+type inboundInsert struct {
+	*model.NodeInbound
+	Enabled int
+}
+
+func (inboundInsert) TableName() string { return model.NodeInbound{}.TableName() }
+
 func (r *Repository) CreateNodeInbound(in *model.NodeInbound) error {
 	if r == nil || r.db == nil {
 		return errors.New("repository not initialized")
 	}
-	return r.db.Create(in).Error
+	return r.db.Create(&inboundInsert{in, in.Enabled}).Error
 }
 
 // SaveNodeInbound writes the editable columns; traffic is left untouched so a
@@ -251,6 +260,7 @@ func (r *Repository) SaveNodeInbound(in *model.NodeInbound) error {
 		"accept_proxy_protocol": in.AcceptProxyProtocol,
 		"relay_whitelist":       in.RelayWhitelist,
 		"whitelist_extra":       in.WhitelistExtra,
+		"auto_firewall":         in.AutoFirewall,
 		"enabled":               in.Enabled,
 		"outbound_id":           in.OutboundID,
 		"split_rules":           in.SplitRules,

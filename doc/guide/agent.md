@@ -7,6 +7,7 @@ agent 装在要搭节点或当中转的服务器上：连接面板，负责转�
 - Linux amd64 / arm64，root 权限（Alpine 也支持）
 - 面板 **设置 → 基本** 里已填好“面板后端地址”
 - 搭节点的服务器建议安装 nftables（`apt install nftables`）：入站流量统计、白名单、订阅流量上限和 Hysteria2 端口跳跃依赖它；没有时服务器照常工作，只是没有这些功能
+- 使用[自动放行入站端口](./nodes.md#自动放行入站端口)时，节点需要与现有规则匹配的 `iptables`、`ip6tables` 或 `nft` 命令。无需启用新的防火墙服务。
 
 ## 用面板生成的命令安装（推荐）
 
@@ -26,7 +27,7 @@ docker run -d --name flyx-agent \
 ```
 
 - `--network host`：转发和入站要按需监听任意端口，必须用宿主机网络
-- `--cap-add NET_ADMIN`：入站流量统计和白名单要用 nftables
+- `--cap-add NET_ADMIN` 允许 Agent 管理入站流量统计、白名单和自动放行规则
 - `/etc/flyx-agent`：配置、下载的内核和 agent 程序都在这里，删掉容器重建不会丢
 - `--restart unless-stopped`：不能去掉，面板一键升级靠它把容器拉起来
 - 不要和一键脚本安装的 agent 同时运行，二者会抢端口；换成 Docker 前先在原机器上卸载脚本版
@@ -141,7 +142,7 @@ wget -O install.sh https://github.com/mochu1545-del/flyx/releases/latest/downloa
 
 在 **服务器** 页删除服务器（单个或多选批量删除）时，确认窗口里的 **同时卸载服务器上的 agent** 默认勾选，会一并清理这台服务器：
 
-- 停止所有内核（Xray / sing-box 等），删除 agent 建的 nftables 规则（流量统计、入站白名单、端口跳跃）
+- 停止所有内核（Xray / sing-box 等），清理 Agent 添加的自动放行规则及其流量统计、白名单和端口跳跃规则
 - 恢复 [服务器调优](#服务器调优) 前的系统参数和网卡队列，删除调优写入的 `/etc/sysctl.d/99-flyx-tuning.conf` 和 `/etc/modules-load.d/flyx-bbr.conf`
 - 使用 nftables 转发的服务器，面板会通过 SSH 清除它下发的转发规则
 - 脚本安装的 agent：停止并删除 systemd / OpenRC 服务，删除安装目录（`/etc/flyx-agent`，旧安装为 `/etc/flux_agent`）

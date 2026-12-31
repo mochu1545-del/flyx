@@ -35,7 +35,7 @@ func (r *Repository) exportInbounds() (*model.InboundsBackup, error) {
 			Listen: i.Listen, Port: i.Port, Transport: i.Transport, Security: i.Security,
 			Settings: i.Settings, Extra: i.Extra, ShareHost: i.ShareHost, ShareAddressMode: i.ShareAddressMode, SharePort: i.SharePort, MuxPort: i.MuxPort, Remark: i.Remark,
 			RelayOnly: i.RelayOnly, AcceptProxyProtocol: i.AcceptProxyProtocol,
-			RelayWhitelist: i.RelayWhitelist, WhitelistExtra: i.WhitelistExtra, Enabled: i.Enabled,
+			RelayWhitelist: i.RelayWhitelist, WhitelistExtra: i.WhitelistExtra, AutoFirewall: i.AutoFirewall, Enabled: i.Enabled,
 			UploadBytes: i.UploadBytes, DownloadBytes: i.DownloadBytes, Inx: i.Inx,
 			CreatedTime: i.CreatedTime, SourceID: i.SourceID, ImportedName: i.ImportedName, OutboundID: i.OutboundID, SplitRules: i.SplitRules, OutboundIPStrategy: i.OutboundIPStrategy, Tags: i.Tags,
 			DefaultBlock: i.DefaultBlock, RateUpMbps: i.RateUpMbps, RateDownMbps: i.RateDownMbps,
@@ -136,9 +136,16 @@ func importInbounds(tx *gorm.DB, b *model.InboundsBackup, now int64) (int, error
 		if version == "" {
 			version = "latest"
 		}
-		item := model.NodeKernel{
-			ID: k.ID, NodeID: k.NodeID, KernelType: k.KernelType, Version: version,
-			Status: "pending", Enabled: k.Enabled, CreatedTime: k.CreatedTime, UpdatedTime: now,
+		// Preserve stopped kernels despite GORM's default:1 on insert.
+		item := struct {
+			model.NodeKernel
+			Enabled int
+		}{
+			NodeKernel: model.NodeKernel{
+				ID: k.ID, NodeID: k.NodeID, KernelType: k.KernelType, Version: version,
+				Status: "pending", CreatedTime: k.CreatedTime, UpdatedTime: now,
+			},
+			Enabled: k.Enabled,
 		}
 		if err := tx.Clauses(clause.OnConflict{
 			Columns: []clause.Column{{Name: "id"}},
@@ -202,7 +209,7 @@ func importInbounds(tx *gorm.DB, b *model.InboundsBackup, now int64) (int, error
 			Listen: listen, Port: i.Port, Transport: i.Transport, Security: i.Security,
 			Settings: i.Settings, Extra: i.Extra, ShareHost: i.ShareHost, ShareAddressMode: i.ShareAddressMode, SharePort: i.SharePort, MuxPort: i.MuxPort, Remark: i.Remark,
 			RelayOnly: i.RelayOnly, AcceptProxyProtocol: i.AcceptProxyProtocol,
-			RelayWhitelist: i.RelayWhitelist, WhitelistExtra: i.WhitelistExtra, Enabled: i.Enabled,
+			RelayWhitelist: i.RelayWhitelist, WhitelistExtra: i.WhitelistExtra, AutoFirewall: i.AutoFirewall, Enabled: i.Enabled,
 			UploadBytes: i.UploadBytes, DownloadBytes: i.DownloadBytes, Inx: i.Inx,
 			CreatedTime: i.CreatedTime, UpdatedTime: now, SourceID: i.SourceID, ImportedName: i.ImportedName, OutboundID: i.OutboundID,
 			SplitRules: i.SplitRules, OutboundIPStrategy: strategy, Tags: i.Tags,
@@ -213,11 +220,11 @@ func importInbounds(tx *gorm.DB, b *model.InboundsBackup, now int64) (int, error
 			DoUpdates: clause.AssignmentColumns([]string{
 				"kernel_id", "node_id", "name", "protocol", "listen", "port", "transport", "security",
 				"settings", "extra", "share_host", "share_address_mode", "share_port", "mux_port", "remark", "relay_only", "accept_proxy_protocol",
-				"relay_whitelist", "whitelist_extra", "enabled", "upload_bytes", "download_bytes",
+				"relay_whitelist", "whitelist_extra", "auto_firewall", "enabled", "upload_bytes", "download_bytes",
 				"inx", "updated_time", "source_id", "imported_name", "outbound_id", "split_rules", "outbound_ip_strategy", "tags",
 				"default_block", "rate_up_mbps", "rate_down_mbps",
 			}),
-		}).Create(&item).Error; err != nil {
+		}).Create(&inboundInsert{&item, item.Enabled}).Error; err != nil {
 			return 0, err
 		}
 	}

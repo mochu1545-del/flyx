@@ -100,6 +100,7 @@ export interface InboundForm {
   protocol: string;
   listen: string;
   port: string;
+  autoFirewall: boolean;
   uuid: string;
   flowVision: boolean;
   password: string;
@@ -410,6 +411,7 @@ export function emptyForm(
     protocol: "vless",
     listen: "::",
     port: "",
+    autoFirewall: true,
     uuid: "",
     flowVision: true,
     password: "",
@@ -533,6 +535,7 @@ export function formFromItem(item: InboundApiItem): InboundForm {
     protocol: item.protocol,
     listen: item.listen,
     port: String(item.port),
+    autoFirewall: item.autoFirewall === true,
     uuid: item.settings.uuid ?? "",
     flowVision: Boolean(item.settings.flow),
     password: item.protocol === "tsubasa" ? "" : (item.settings.password ?? ""),
@@ -694,6 +697,7 @@ export function toPayload(form: InboundForm): InboundMutationPayload {
     protocol: form.protocol,
     listen: form.listen.trim(),
     port: form.port.trim() ? Number(form.port) : 0,
+    autoFirewall: form.autoFirewall,
     shareAddressMode: form.shareAddressMode,
     shareHost: form.shareAddressMode === "custom" ? form.shareHost.trim() : "",
     sharePort: form.sharePort.trim() ? Number(form.sharePort) : 0,

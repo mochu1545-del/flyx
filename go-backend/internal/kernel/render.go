@@ -38,7 +38,9 @@ type Rendered struct {
 	// UserMarks lists the users whose outgoing traffic carries UserMark, so
 	// the agent can count it per user.
 	UserMarks []int64 `json:"userMarks,omitempty"`
-	Hash      string  `json:"hash"`
+	// An enabled SS inbound with no eligible subscription users is omitted.
+	InboundIDs map[int64]bool `json:"-"`
+	Hash       string         `json:"hash"`
 }
 
 // RenderOptions are panel settings a kernel config depends on.
@@ -139,6 +141,10 @@ func RenderWith(kernelType string, inbounds []Inbound, opts RenderOptions) (Rend
 		return Rendered{}, fmt.Errorf("暂不支持内核 %s", kernelType)
 	}
 	out.UserMarks = markedUsers(sorted)
+	out.InboundIDs = make(map[int64]bool, len(sorted))
+	for _, in := range sorted {
+		out.InboundIDs[in.ID] = true
+	}
 	out.Hash = hashRendered(out)
 	return out, nil
 }

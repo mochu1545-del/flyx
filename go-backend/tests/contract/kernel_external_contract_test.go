@@ -38,6 +38,9 @@ func TestExternalInboundImportContract(t *testing.T) {
 
 	list := kernelContractPost(t, router, admin, "/api/v1/inbound/list", `{}`)
 	item := list.Data.([]interface{})[0].(map[string]interface{})
+	if item["autoFirewall"] != false {
+		t.Fatal("imported proxies must not opt in to firewall management")
+	}
 	if item["external"] != true || item["name"] != "落地" || item["listen"] != "198.51.100.20" || valueAsInt(item["port"]) != 8388 {
 		t.Fatalf("list item: %v", item)
 	}

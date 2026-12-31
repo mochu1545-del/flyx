@@ -791,6 +791,7 @@ export interface InboundApiItem {
   protocol: string;
   listen: string;
   port: number;
+  autoFirewall?: boolean;
   network: string;
   settings: InboundSettings;
   transport: InboundTransport;
@@ -844,6 +845,7 @@ export interface InboundMutationPayload {
   protocol: string;
   listen: string;
   port: number;
+  autoFirewall?: boolean;
   settings: InboundSettings;
   transport: InboundTransport;
   security: InboundSecurity;
