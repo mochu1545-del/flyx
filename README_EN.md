@@ -8,16 +8,18 @@
 
 Manage servers, multi-kernel proxy nodes, relay tunnels, subscription distribution, and lightweight multi-user quotas in one clean panel.
 
-[![Release](https://img.shields.io/github/v/release/kure29/flyx?style=flat-square&color=111827)](https://github.com/kure29/flyx/releases)
+[![Release](https://img.shields.io/github/v/release/mochu1545-del/flyx?style=flat-square&color=111827)](https://github.com/mochu1545-del/flyx/releases)
 [![License](https://img.shields.io/github/license/kure29/flyx?style=flat-square&color=2563eb)](LICENSE)
-[![Go](https://img.shields.io/badge/Go-1.25-00ADD8?style=flat-square&logo=go&logoColor=white)](go-backend/go.mod)
+[![Go](https://img.shields.io/badge/Go-1.26.12-00ADD8?style=flat-square&logo=go&logoColor=white)](go-backend/go.mod)
 [![React](https://img.shields.io/badge/React-Vite%20%2B%20Tailwind-61DAFB?style=flat-square&logo=react&logoColor=111827)](vite-frontend/package.json)
 [![Telegram Channel](https://img.shields.io/badge/Telegram-Releases-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/flyx_notify)
 [![Telegram Community](https://img.shields.io/badge/Telegram-Community-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/flyx_chat)
 
 [简体中文](README.md) · **English**
 
-[🚀 Live Demo (Admin & User Views)](https://kure29.github.io/flyx/demo/) · [📖 Documentation](https://kure29.github.io/flyx/) · [⚡ Quick Start](https://kure29.github.io/flyx/guide/getting-started) · [📦 Releases](https://github.com/kure29/flyx/releases)
+[**3.12.2 release notes**](doc/changelog.md) · This release updates dependencies to address security issues and adds Tsubasa UDP tunnels. Back up the database and deployment files, then upgrade the panel followed by each node agent.
+
+[🚀 Upstream Demo (Admin & User Views)](https://kure29.github.io/flyx/demo/) · [📖 Documentation](doc/guide/) · [⚡ Quick Start](doc/guide/getting-started.md) · [📦 Releases](https://github.com/mochu1545-del/flyx/releases)
 
 <br />
 
@@ -77,12 +79,12 @@ Manage servers, multi-kernel proxy nodes, relay tunnels, subscription distributi
 ### 1. Install the Panel (Docker required)
 
 ```bash
-curl -L https://github.com/kure29/flyx/releases/latest/download/panel_install.sh -o panel_install.sh && chmod +x panel_install.sh && ./panel_install.sh
+curl -L https://github.com/mochu1545-del/flyx/releases/latest/download/panel_install.sh -o panel_install.sh && chmod +x panel_install.sh && ./panel_install.sh
 ```
 
 Select `1. Install Panel`, then visit `http://<SERVER_IP>:6366`:
 - Default credentials: `admin_user` / `admin_user` (you will be prompted to change them on first sign-in)
-- As of 3.11.1, the installer can set up HTTPS for your domain with automatic certificate issuance and renewal through Caddy or a certificate you provide. Existing panels can use the installer's HTTPS management menu. [Installation guide](https://kure29.github.io/flyx/guide/install)
+- As of 3.11.1, the installer can set up HTTPS for your domain with automatic certificate issuance and renewal through Caddy or a certificate you provide. Existing panels can use the installer's HTTPS management menu. [Installation guide](doc/guide/install.md)
 - Future upgrades can be triggered directly from **Settings → System & Upgrade**
 
 ### 2. Connect Servers (Node Agent)

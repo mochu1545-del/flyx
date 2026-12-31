@@ -1,5 +1,9 @@
 # 升级
 
+## 升级到 3.12.2
+
+先按[备份说明](./backup.md)导出数据，另行备份数据库、`.env`、`docker-compose.yml` 和正在使用的端口或 HTTPS 覆盖配置。面板自升级只备份部分配置文件。先升级面板，再逐台升级 Agent。每台重新上线后检查原有入站和转发规则，确认正常再继续。
+
 ## FLYX 命名兼容
 
 新安装使用 `flyx-panel-backend`、`flyx-panel-frontend`、`flyx-panel-postgres` 容器，以及 `flyx-sqlite-data`、`flyx-postgres-data` 数据卷和 `flyx-network` 网络。安装脚本会把这些名称写入 `.env`。
@@ -36,24 +40,24 @@ FLYX 3.4.0 之前和 flux-panel、FLVX 用的是同一套名字，所以安装�
 重新运行安装脚本，选 `2. 更新面板`。脚本会按运行中容器的标签找到部署目录（新安装默认为 `/opt/flyx-panel`）；找不到时，在部署目录（存放 `docker-compose.yml` 和 `.env` 的目录）里运行：
 
 ```bash
-curl -L https://github.com/kure29/flyx/releases/latest/download/panel_install.sh -o panel_install.sh && chmod +x panel_install.sh && ./panel_install.sh
+curl -L https://github.com/mochu1545-del/flyx/releases/latest/download/panel_install.sh -o panel_install.sh && chmod +x panel_install.sh && ./panel_install.sh
 ```
 
 数据会保留，更新前会自动备份到部署目录的 `backups/`。
 
 ## 指定版本
 
-到 [Releases](https://github.com/kure29/flyx/releases) 复制对应版本的命令，例如：
+到 [Releases](https://github.com/mochu1545-del/flyx/releases) 复制对应版本的命令，例如：
 
 ```bash
-curl -L https://github.com/kure29/flyx/releases/download/3.0.7/panel_install.sh -o panel_install.sh && chmod +x panel_install.sh && ./panel_install.sh
+curl -L https://github.com/mochu1545-del/flyx/releases/download/3.12.2/panel_install.sh -o panel_install.sh && chmod +x panel_install.sh && ./panel_install.sh
 ```
 
 ## agent 升级
 
 **服务器** 页选择服务器 → **升级**，留空版本即使用最新版；点 **多选** 可以批量升级。也可以在服务器上重新运行服务器安装脚本。
 
-面板升级后建议把 agent 也升级到同一版本：新功能（例如回程检测、订阅流量统计）需要新 agent，旧 agent 能照常转发，只是用不了这些功能。内核（Xray / sing-box / Snell）的版本在 **落地 → 内核** 里单独更换，见 [内核与协议](./kernels.md)。
+面板升级后建议把 agent 也升级到同一版本：新功能（例如回程检测、订阅流量统计）需要新 agent，旧 agent 能照常转发，只是用不了这些功能。Xray、sing-box、Snell、Mieru 和 Tsubasa 的版本在 **服务器 → 内核** 中单独更换，见 [内核与协议](./kernels.md)。
 
 ### 流量可靠上报
 
