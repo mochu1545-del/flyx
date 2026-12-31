@@ -52,7 +52,6 @@ var kernelStatusInterval = 60 * time.Second
 // kernelApplyLocks serializes renders and dispatches per kernel so two edits
 // in quick succession cannot reach the agent out of order.
 var kernelApplyLocks sync.Map
-var tsubasaPortLocks sync.Map
 
 func lockKernelApply(kernelID int64) func() {
 	v, _ := kernelApplyLocks.LoadOrStore(kernelID, &sync.Mutex{})
@@ -62,19 +61,20 @@ func lockKernelApply(kernelID int64) func() {
 }
 
 type kernelView struct {
-	ID               int64  `json:"id"`
-	NodeID           int64  `json:"nodeId"`
-	NodeName         string `json:"nodeName"`
-	NodeOnline       bool   `json:"nodeOnline"`
-	KernelType       string `json:"kernelType"`
-	Version          string `json:"version"`
-	InstalledVersion string `json:"installedVersion"`
-	Status           string `json:"status"`
-	LastError        string `json:"lastError"`
-	Synced           bool   `json:"synced"`
-	Enabled          bool   `json:"enabled"`
-	InboundCount     int    `json:"inboundCount"`
-	UpdatedTime      int64  `json:"updatedTime"`
+	ID                  int64  `json:"id"`
+	NodeID              int64  `json:"nodeId"`
+	NodeName            string `json:"nodeName"`
+	NodeOnline          bool   `json:"nodeOnline"`
+	KernelType          string `json:"kernelType"`
+	Version             string `json:"version"`
+	InstalledVersion    string `json:"installedVersion"`
+	Status              string `json:"status"`
+	LastError           string `json:"lastError"`
+	Synced              bool   `json:"synced"`
+	Enabled             bool   `json:"enabled"`
+	InboundCount        int    `json:"inboundCount"`
+	EnabledInboundCount int    `json:"enabledInboundCount"`
+	UpdatedTime         int64  `json:"updatedTime"`
 }
 
 type inboundView struct {
@@ -272,8 +272,12 @@ func (h *Handler) kernelViews(nodeID int64) ([]kernelView, error) {
 		return nil, err
 	}
 	counts := make(map[int64]int)
+	enabledCounts := make(map[int64]int)
 	for _, in := range inbounds {
 		counts[in.KernelID]++
+		if in.Enabled == 1 {
+			enabledCounts[in.KernelID]++
+		}
 	}
 	nodes := make(map[int64]*model.Node)
 	views := make([]kernelView, 0, len(kernels))
@@ -284,17 +288,18 @@ func (h *Handler) kernelViews(nodeID int64) ([]kernelView, error) {
 			nodes[k.NodeID] = node
 		}
 		v := kernelView{
-			ID:               k.ID,
-			NodeID:           k.NodeID,
-			KernelType:       k.KernelType,
-			Version:          k.Version,
-			InstalledVersion: k.InstalledVersion,
-			Status:           kernelStatusOnNode(k.Status, node),
-			LastError:        k.LastError,
-			Synced:           k.ConfigHash != "" && k.ConfigHash == k.AppliedHash,
-			Enabled:          k.Enabled == 1,
-			InboundCount:     counts[k.ID],
-			UpdatedTime:      k.UpdatedTime,
+			ID:                  k.ID,
+			NodeID:              k.NodeID,
+			KernelType:          k.KernelType,
+			Version:             k.Version,
+			InstalledVersion:    k.InstalledVersion,
+			Status:              kernelStatusOnNode(k.Status, node),
+			LastError:           k.LastError,
+			Synced:              k.ConfigHash != "" && k.ConfigHash == k.AppliedHash,
+			Enabled:             k.Enabled == 1,
+			InboundCount:        counts[k.ID],
+			EnabledInboundCount: enabledCounts[k.ID],
+			UpdatedTime:         k.UpdatedTime,
 		}
 		if node != nil {
 			v.NodeName = node.Name
@@ -351,13 +356,18 @@ func (h *Handler) kernelInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var unlockTsubasa func()
+	if info.Type == kernel.TypeTsubasa {
+		unlockTsubasa = lockTsubasa(req.NodeID)
+		defer unlockTsubasa()
+	}
 	now := time.Now().UnixMilli()
 	k, err := h.repo.GetNodeKernelByType(req.NodeID, info.Type)
 	if err != nil {
 		response.WriteJSON(w, response.Err(-2, err.Error()))
 		return
 	}
-	if k != nil && (info.Type == kernel.TypeSnell || info.Type == kernel.TypeSingbox) {
+	if k != nil && (info.Type == kernel.TypeSnell || info.Type == kernel.TypeSingbox || info.Type == kernel.TypeTsubasa) {
 		if err := h.checkKernelVersionFits(k.ID, info.Type, version); err != nil {
 			response.WriteJSON(w, response.ErrDefault(err.Error()))
 			return
@@ -384,6 +394,9 @@ func (h *Handler) kernelInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if unlockTsubasa != nil {
+		unlockTsubasa()
+	}
 	if err := h.applyKernel(k.ID, true); err != nil {
 		response.WriteJSON(w, response.ErrDefault("内核已登记，但下发失败: "+err.Error()))
 		return
@@ -473,6 +486,12 @@ func (h *Handler) kernelControl(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().UnixMilli()
 
+	if k.KernelType == kernel.TypeTsubasa && (req.Action == "start" || req.Action == "restart") {
+		if err := h.checkKernelVersionFits(k.ID, k.KernelType, k.Version); err != nil {
+			response.WriteJSON(w, response.ErrDefault(err.Error()))
+			return
+		}
+	}
 	switch req.Action {
 	case "start", "stop":
 		enabled := 0
@@ -708,6 +727,7 @@ func (h *Handler) inboundSave(w http.ResponseWriter, r *http.Request, update boo
 	now := time.Now().UnixMilli()
 	var row model.NodeInbound
 	var k *model.NodeKernel
+	req.Settings.TsubasaTunAddr = ""
 	if update {
 		existing, err := h.repo.GetNodeInbound(req.ID)
 		if err != nil || existing == nil {
@@ -727,12 +747,7 @@ func (h *Handler) inboundSave(w http.ResponseWriter, r *http.Request, update boo
 		// Keep secrets the client did not resend (the list hides PEM).
 		old, _ := inboundFromModel(row)
 		if old.Protocol == kernel.ProtocolTsubasa {
-			if strings.TrimSpace(req.Settings.TsubasaUpstream) == "" {
-				req.Settings.TsubasaUpstream = old.Settings.TsubasaUpstream
-			}
-			if req.Settings.Password == "" {
-				req.Settings.Password = old.Settings.Password
-			}
+			mergeTsubasaSettings(&req.Settings, old.Settings)
 		}
 		if old.Protocol == kernel.ProtocolShadowsocks && kernel.SS2022KeyLen(old.Settings.Method) > 0 {
 			method := strings.TrimSpace(req.Settings.Method)
@@ -843,16 +858,19 @@ func (h *Handler) inboundSave(w http.ResponseWriter, r *http.Request, update boo
 		response.WriteJSON(w, response.ErrDefault(err.Error()))
 		return
 	}
-	var unlockPorts func()
+	var unlockTsubasa func()
 	var targetPort int
 	tsubasa := k.KernelType == kernel.TypeTsubasa && strings.EqualFold(strings.TrimSpace(in.Protocol), kernel.ProtocolTsubasa)
 	if tsubasa {
-		v, _ := tsubasaPortLocks.LoadOrStore(row.NodeID, &sync.Mutex{})
-		mu := v.(*sync.Mutex)
-		mu.Lock()
-		unlockPorts = sync.OnceFunc(mu.Unlock)
-		defer unlockPorts()
-		targetPort = localTsubasaPort(in.Settings.TsubasaUpstream)
+		unlockTsubasa = lockTsubasa(row.NodeID)
+		defer unlockTsubasa()
+		if err := h.checkTsubasaVersion(k.ID, in.Settings); err != nil {
+			response.WriteJSON(w, response.ErrDefault(err.Error()))
+			return
+		}
+		if in.Settings.TsubasaUDP() {
+			targetPort = localTsubasaPort(in.Settings.TsubasaUpstream)
+		}
 	}
 	if in.Port == 0 {
 		port, err := h.pickFreeInboundPort(row.NodeID, row.ID, targetPort)
@@ -862,8 +880,13 @@ func (h *Handler) inboundSave(w http.ResponseWriter, r *http.Request, update boo
 		}
 		in.Port = port
 	}
-	if tsubasa && strings.TrimSpace(in.Settings.TsubasaUpstream) == "" {
-		in.Settings.TsubasaUpstream, err = h.pickTsubasaUpstream(row.NodeID, in.Port)
+	if tsubasa {
+		switch {
+		case in.Settings.TsubasaTUN() && in.Settings.TsubasaTunAddr == "":
+			in.Settings.TsubasaTunAddr, err = h.pickTsubasaTunAddr(row.NodeID)
+		case in.Settings.TsubasaUDP() && strings.TrimSpace(in.Settings.TsubasaUpstream) == "":
+			in.Settings.TsubasaUpstream, err = h.pickTsubasaUpstream(row.NodeID, in.Port)
+		}
 		if err != nil {
 			response.WriteJSON(w, response.ErrDefault(err.Error()))
 			return
@@ -964,8 +987,8 @@ func (h *Handler) inboundSave(w http.ResponseWriter, r *http.Request, update boo
 	} else {
 		err = h.repo.CreateNodeInbound(&row)
 	}
-	if unlockPorts != nil {
-		unlockPorts()
+	if unlockTsubasa != nil {
+		unlockTsubasa()
 	}
 	if err != nil {
 		response.WriteJSON(w, response.Err(-2, err.Error()))
@@ -989,7 +1012,9 @@ func (h *Handler) inboundSave(w http.ResponseWriter, r *http.Request, update boo
 	}
 	warnings = append(warnings, h.applyChangedTargets(prevTargets, row)...)
 	data := map[string]interface{}{"id": row.ID}
-	if tsubasa {
+	if tsubasa && in.Settings.TsubasaTUN() {
+		data["tsubasaTunAddr"] = in.Settings.TsubasaTunAddr
+	} else if tsubasa {
 		data["tsubasaUpstream"] = in.Settings.TsubasaUpstream
 	}
 	if len(warnings) > 0 {
@@ -1517,6 +1542,11 @@ func (h *Handler) inboundBatchToggle(w http.ResponseWriter, r *http.Request) {
 			s++
 			continue
 		}
+		if err := h.checkTsubasaEnable(row, req.Enabled); err != nil {
+			f++
+			failures = appendBatchFailure(failures, id, row.Name, err)
+			continue
+		}
 		row.Enabled = boolToInt(req.Enabled)
 		row.UpdatedTime = now
 		if err := h.repo.SaveNodeInbound(row); err != nil {
@@ -1570,6 +1600,10 @@ func (h *Handler) inboundToggle(w http.ResponseWriter, r *http.Request) {
 	row, err := h.repo.GetNodeInbound(req.ID)
 	if err != nil || row == nil {
 		response.WriteJSON(w, response.ErrDefault("节点服务不存在"))
+		return
+	}
+	if err := h.checkTsubasaEnable(row, req.Enabled); err != nil {
+		response.WriteJSON(w, response.ErrDefault(err.Error()))
 		return
 	}
 	row.Enabled = boolToInt(req.Enabled)
@@ -1738,6 +1772,11 @@ func (h *Handler) buildKernelApplyPayloadWith(k *model.NodeKernel, realmOverride
 		in, err := inboundFromModel(row)
 		if err != nil {
 			return nil, "", err
+		}
+		if k.Enabled == 1 && k.KernelType == kernel.TypeTsubasa {
+			if err := in.Settings.CheckTsubasaVersion(k.Version); err != nil {
+				return nil, "", err
+			}
 		}
 		muxed := mux != nil && mux.Enabled == 1 && row.MuxPort > 0 && inboundEligibleForMux(in, k.KernelType, mux)
 		if muxed {
@@ -1992,10 +2031,7 @@ func snellServes(version string, client int) error {
 	return nil
 }
 
-// checkKernelVersionFits refuses to install a kernel version that cannot
-// serve an existing inbound: a Snell binary older than the protocol version
-// the inbound advertises, or a sing-box before 1.14 under inbounds that need
-// it (built-in Snell, ACME certificates).
+// checkKernelVersionFits also covers disabled inbounds that can be re-enabled.
 func (h *Handler) checkKernelVersionFits(kernelID int64, kernelType, version string) error {
 	rows, err := h.repo.ListNodeInboundsByKernel(kernelID)
 	if err != nil {
@@ -2010,6 +2046,10 @@ func (h *Handler) checkKernelVersionFits(kernelID int64, kernelType, version str
 			continue
 		}
 		switch kernelType {
+		case kernel.TypeTsubasa:
+			if err := in.Settings.CheckTsubasaVersion(version); err != nil {
+				return fmt.Errorf("入站 %s：%w", row.Name, err)
+			}
 		case kernel.TypeSnell:
 			if err := snellServes(version, in.Settings.SnellVersion); err != nil {
 				return fmt.Errorf("入站 %s 使用 Snell v%d，不能安装 %s", row.Name, in.Settings.SnellVersion, version)

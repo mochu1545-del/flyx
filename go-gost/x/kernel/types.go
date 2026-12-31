@@ -218,6 +218,10 @@ func (r *ApplyRequest) validate() error {
 			len(r.UserMarks) != 0 || (r.Enabled && len(r.Processes) == 0) {
 			return fmt.Errorf("Tsubasa 仅支持按入站启动服务端进程")
 		}
+		if err := r.validateTsubasaProcesses(); err != nil {
+			return err
+		}
+		return r.validatePorts()
 	}
 	extras := make(map[string]bool, len(r.Extras))
 	for _, e := range r.Extras {
@@ -237,17 +241,6 @@ func (r *ApplyRequest) validate() error {
 		seen[p.Name] = true
 		if p.Bin != "" && !extras[p.Bin] {
 			return fmt.Errorf("进程 %s 引用了未声明的程序 %s", p.Name, p.Bin)
-		}
-		if r.Type == "tsubasa" {
-			a := p.Args
-			if len(a) != 7 || a[0] != "-listen" || a[2] != "-upstream" || a[4] != "-transport=udp" ||
-				(a[5] != "-fec=true" && a[5] != "-fec=false") || a[6] != "-firewall=false" {
-				return fmt.Errorf("Tsubasa 进程 %s 的启动参数非法", p.Name)
-			}
-			if len(p.Env) != 1 || !tsubasaPSKPattern.MatchString(p.Env["TSUBASA_PASSWORD"]) {
-				return fmt.Errorf("Tsubasa 进程 %s 的环境变量非法", p.Name)
-			}
-			continue
 		}
 		for k, v := range p.Env {
 			if !allowedProcessEnvKeys[k] {

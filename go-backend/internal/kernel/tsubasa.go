@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
@@ -31,6 +32,31 @@ var tsubasaDownload = &Download{
 
 var tsubasaPSKPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
 
+func (s Settings) TsubasaTUN() bool {
+	return s.TsubasaMode == "tun"
+}
+
+func (s Settings) TsubasaUDP() bool {
+	return s.TsubasaMode == "" || s.TsubasaMode == "udp"
+}
+
+func (s Settings) CheckTsubasaVersion(version string) error {
+	version = strings.TrimPrefix(strings.TrimSpace(version), "v")
+	if s.TsubasaTUN() && (!tsubasaVersionPattern.MatchString(version) || version < "314.03") {
+		return errors.New("Yamabiko (TUN) 需要 Tsubasa 314.03 及以上版本，请先在服务器的内核管理中升级 Tsubasa")
+	}
+	return nil
+}
+
+func tsubasaTunName(addr string) string {
+	p, err := netip.ParsePrefix(addr)
+	if err != nil || !p.Addr().Is4() || !p.Addr().IsPrivate() || p.Bits() != 24 || p.Addr().As4()[3] != 1 {
+		return ""
+	}
+	ip := p.Addr().As4()
+	return fmt.Sprintf("flyx%x", ip[:3])
+}
+
 func validateTsubasa(in Inbound) error {
 	if in.Protocol != ProtocolTsubasa || in.Transport.Type != TransportUDP || in.Security.Type != SecurityNone {
 		return errors.New("Tsubasa 仅支持原生 UDP 传输")
@@ -43,6 +69,15 @@ func validateTsubasa(in Inbound) error {
 	}
 	if !tsubasaPSKPattern.MatchString(in.Settings.Password) {
 		return errors.New("Tsubasa PSK 只能包含字母、数字和 -_，长度 16-128")
+	}
+	if in.Settings.TsubasaTUN() {
+		if tsubasaTunName(in.Settings.TsubasaTunAddr) == "" {
+			return errors.New("Tsubasa TUN 地址必须为私有 IPv4 网段的首个地址，如 10.9.0.1/24")
+		}
+		return nil
+	}
+	if !in.Settings.TsubasaUDP() {
+		return errors.New("Tsubasa 模式仅支持 udp 或 tun")
 	}
 	upstream := in.Settings.TsubasaUpstream
 	host, rawPort, err := net.SplitHostPort(upstream)
@@ -69,20 +104,36 @@ func validateTsubasa(in Inbound) error {
 
 func renderTsubasa(inbounds []Inbound) (Rendered, error) {
 	out := Rendered{Idle: len(inbounds) == 0}
+	devices := make(map[string]bool)
 	for _, in := range inbounds {
 		if err := validateTsubasa(in); err != nil {
 			return Rendered{}, fmt.Errorf("入站 %d: %w", in.ID, err)
 		}
-		fec := in.Settings.TsubasaFEC == nil || *in.Settings.TsubasaFEC
-		out.Processes = append(out.Processes, Process{
+		listen := net.JoinHostPort(in.Listen, strconv.Itoa(in.Port))
+		p := Process{
 			Name: fmt.Sprintf("tsubasa-%d", in.ID),
-			Args: []string{
-				"-listen", net.JoinHostPort(in.Listen, strconv.Itoa(in.Port)),
+			Env:  map[string]string{"TSUBASA_PASSWORD": in.Settings.Password},
+		}
+		if in.Settings.TsubasaTUN() {
+			dev := tsubasaTunName(in.Settings.TsubasaTunAddr)
+			if devices[dev] {
+				return Rendered{}, fmt.Errorf("入站 %d 的 TUN 网段与其他入站冲突", in.ID)
+			}
+			devices[dev] = true
+			p.Bin = "tsubasa-tun"
+			p.Args = []string{
+				"-mode", "server", "-listen", listen, "-tun", dev, "-tun-addr", in.Settings.TsubasaTunAddr,
+				"-gateway", "-streams", "-multi", "-fec", "-transport", "udp", "-firewall=false",
+			}
+		} else {
+			fec := in.Settings.TsubasaFEC == nil || *in.Settings.TsubasaFEC
+			p.Args = []string{
+				"-listen", listen,
 				"-upstream", in.Settings.TsubasaUpstream,
 				"-transport=udp", "-fec=" + strconv.FormatBool(fec), "-firewall=false",
-			},
-			Env: map[string]string{"TSUBASA_PASSWORD": in.Settings.Password},
-		})
+			}
+		}
+		out.Processes = append(out.Processes, p)
 	}
 	return out, nil
 }

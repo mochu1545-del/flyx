@@ -104,6 +104,34 @@ func TestTsubasaReleaseSelection(t *testing.T) {
 	}
 }
 
+func TestTsubasaKernelListInboundCounts(t *testing.T) {
+	h := newCleanupAgent(t).h
+	k := seedChainKernel(t, h.repo, 1, kernel.TypeTsubasa)
+	check := func(total, enabled int) {
+		t.Helper()
+		res := postJSON(t, http.HandlerFunc(h.kernelList), "", "/api/v1/kernel/list", nil)
+		rows, ok := res.Data.([]any)
+		if res.Code != 0 || !ok || len(rows) != 1 {
+			t.Fatalf("kernel list: %+v", res)
+		}
+		row := rows[0].(map[string]any)
+		if row["inboundCount"] != float64(total) || row["enabledInboundCount"] != float64(enabled) {
+			t.Fatalf("want %d total, %d enabled, got %v", total, enabled, row)
+		}
+	}
+	check(0, 0)
+	in := model.NodeInbound{KernelID: k.ID, NodeID: k.NodeID, Protocol: kernel.ProtocolTsubasa, Port: 15300, Enabled: 1}
+	if err := h.repo.CreateNodeInbound(&in); err != nil {
+		t.Fatal(err)
+	}
+	check(1, 1)
+	in.Enabled = 0
+	if err := h.repo.SaveNodeInbound(&in); err != nil {
+		t.Fatal(err)
+	}
+	check(1, 0)
+}
+
 func TestTsubasaPayload(t *testing.T) {
 	agent := newCleanupAgent(t)
 	h := agent.h

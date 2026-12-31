@@ -93,6 +93,37 @@ const STATUS_BADGE: Record<string, { dot: string; text: string; bg: string }> =
     },
   };
 
+function kernelPresentation(k: KernelApiItem) {
+  if (
+    k.kernelType === "tsubasa" &&
+    k.status === "stopped" &&
+    k.enabled &&
+    k.nodeOnline &&
+    k.synced &&
+    !k.lastError &&
+    (k.enabledInboundCount ?? k.inboundCount) === 0
+  ) {
+    return { label: "空闲", color: "default", issue: false };
+  }
+
+  const issue =
+    k.status === "error" ||
+    k.status === "stopped" ||
+    !k.nodeOnline ||
+    Boolean(k.lastError);
+
+  if (!k.synced && !k.lastError && k.status !== "offline") {
+    return { label: "待同步", color: "warning", issue };
+  }
+
+  const status = KERNEL_STATUS[k.status] ?? {
+    label: k.status,
+    color: "default",
+  };
+
+  return { ...status, issue };
+}
+
 function shortVersion(v: string): string {
   return (
     v.match(/^tsubasa-server\s+(\d+\.\d+)/)?.[1] ??
@@ -343,13 +374,7 @@ export function KernelPanel({
   const runningCount = kernels.filter(
     (k) => k.status === "running" && k.nodeOnline,
   ).length;
-  const issueCount = kernels.filter(
-    (k) =>
-      k.status === "error" ||
-      k.status === "stopped" ||
-      !k.nodeOnline ||
-      Boolean(k.lastError),
-  ).length;
+  const issueCount = kernels.filter((k) => kernelPresentation(k).issue).length;
   const coveredNodeIds = new Set(kernels.map((k) => k.nodeId));
   const totalInbounds = kernels.reduce((acc, k) => acc + k.inboundCount, 0);
 
@@ -368,16 +393,7 @@ export function KernelPanel({
   const filteredKernels = useMemo(() => {
     return kernels.filter((k) => {
       if (filter === "issue") {
-        if (
-          !(
-            k.status === "error" ||
-            k.status === "stopped" ||
-            !k.nodeOnline ||
-            Boolean(k.lastError)
-          )
-        ) {
-          return false;
-        }
+        if (!kernelPresentation(k).issue) return false;
       } else if (filter !== "all" && k.kernelType !== filter) {
         return false;
       }
@@ -407,14 +423,8 @@ export function KernelPanel({
   const renderKernelRow = (k: KernelApiItem) => {
     const info = capsByType.get(k.kernelType);
     const isRelay = Boolean(info?.relay);
-    const st = KERNEL_STATUS[k.status] ?? {
-      label: k.status,
-      color: "default" as const,
-    };
-    const isPendingSync = !k.synced && !k.lastError && k.status !== "offline";
-    const statusColor = isPendingSync ? "warning" : st.color;
-    const statusLabel = isPendingSync ? t("待同步") : t(st.label);
-    const badge = STATUS_BADGE[statusColor] ?? STATUS_BADGE.default;
+    const status = kernelPresentation(k);
+    const badge = STATUS_BADGE[status.color] ?? STATUS_BADGE.default;
     const Icon = kernelIcon(k.kernelType, isRelay);
     const version = k.installedVersion
       ? shortVersion(k.installedVersion)
@@ -462,7 +472,7 @@ export function KernelPanel({
                   className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${badge.bg} ${badge.text}`}
                 >
                   <span className={`h-1.5 w-1.5 rounded-full ${badge.dot}`} />
-                  {statusLabel}
+                  {t(status.label)}
                 </span>
                 <span className="text-default-400 tabular-nums">
                   {isRelay && k.inboundCount === 0
@@ -544,7 +554,9 @@ export function KernelPanel({
             >
               {issueCount > 0
                 ? t("{count} 个需关注", { count: issueCount })
-                : t("全部正常运行")}
+                : runningCount === kernels.length
+                  ? t("全部正常运行")
+                  : t("无异常")}
             </div>
           </div>
 
@@ -797,7 +809,7 @@ export function KernelPanel({
             sheetKernel.installedVersion
               ? shortVersion(sheetKernel.installedVersion)
               : sheetKernel.version
-          } · ${t("{count} 个入站", { count: sheetKernel.inboundCount })}`
+          } · ${t(kernelPresentation(sheetKernel).label)} · ${t("{count} 个入站", { count: sheetKernel.inboundCount })}`
         }
         title={sheetKernel ? kernelName(sheetKernel.kernelType) : ""}
         onClose={() => setSheetFor(null)}

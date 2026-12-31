@@ -1,6 +1,6 @@
 # 内核与协议
 
-内核在服务器上运行代理协议或 UDP 隧道。一台服务器可以同时安装多个内核，每个入站属于其中一个内核。
+内核在服务器上运行代理协议或隧道。一台服务器可以同时安装多个内核，每个入站属于其中一个内核。
 
 ## 安装内核
 
@@ -27,11 +27,16 @@
 | 自动申请证书（ACME）、NaïveProxy、AnyTLS、ShadowTLS | sing-box |
 | 给 Surge 用 Snell | sing-box 内置 Snell，或 Snell 内核，区别见 [Snell 用哪个内核](#snell-用哪个内核) |
 | 高抗审查加密传输（Mihomo / Clash 客户端） | **Mieru** 独立内核（TCP / UDP） |
-| 给已有 WireGuard 等 UDP 服务增加外层隧道 | [Tsubasa](#tsubasa-udp-隧道)，客户端需运行 `tsubasa-client` |
+| 在 Yamabiko 中导入链接或扫码，传输 TCP 和 UDP 流量 | [Tsubasa 的 Yamabiko (TUN) 模式](#用-yamabiko-连接) |
+| 给已有 WireGuard 等 UDP 服务增加外层隧道 | [Tsubasa 的 UDP 转发模式](#tsubasa-udp-隧道)，客户端需运行 `tsubasa-client` |
 
-## Tsubasa UDP 隧道
+## Tsubasa
 
-Tsubasa 把客户端的 UDP 数据转发到服务器可访问的一个 UDP 服务。你可以把已有的 WireGuard 服务作为目标。此模式不创建 TUN 网卡，也不更改系统路由。它不提供代理订阅、二维码、分流或链式出站。
+**在 Yamabiko 中粘贴 `tsubasa://` 链接或扫码导入。** 如果 **客户端** 显示 `tsubasa-client -listen …`，你打开的是 UDP 转发入站。这条命令供终端运行，无法导入 Yamabiko。
+
+FLYX 3.12.2 的 Tsubasa 仅支持 UDP 转发。要用 Yamabiko，先将面板和节点 Agent 都升级到支持 TUN 的配套版本。升级不会改变已有入站。
+
+要保留原服务，请另建 [Yamabiko 入站](#用-yamabiko-连接)。也可以在 **编辑** 中手动切换模式。切换后保存会默认生成新密码，原客户端配置随即失效。编辑同一模式时，密码留空会保留原密码。
 
 ::: warning 先更新服务器
 先为服务器安装发行版提供的 [CVE-2026-157840 安全更新](https://nvd.nist.gov/vuln/detail/CVE-2026-157840)，并确认正在运行修复后的 Linux 内核。可查阅 [Ubuntu](https://ubuntu.com/security/CVE-2026-157840) 或 [Debian](https://security-tracker.debian.org/tracker/CVE-2026-157840) 的软件包状态。
@@ -39,12 +44,42 @@ Tsubasa 把客户端的 UDP 数据转发到服务器可访问的一个 UDP 服�
 有启用的 Tsubasa 入站时，Flyx Agent 会尝试在自己的 nftables 表里加入一条[临时缓解规则](https://www.openwall.com/lists/oss-security/2026/12/29/9)。它在 Agent 所在的网络命名空间内过滤发往本机的特定异常 ICMPv4 错误报文，覆盖本机其他端口。它不覆盖所有场景，也不能替代系统补丁。若缺少权限或 nftables，请查看内核日志。停用最后一个入站后，Agent 会移除该规则。
 :::
 
-1. 将面板和节点 Agent 都更新到 3.12.2 或更高版本。确认节点运行 Linux amd64 或 arm64。上游采用 [PolyForm Noncommercial 1.0.0 许可](https://github.com/AFK-in-RL/tsubasa/blob/v314.03/LICENSE)，商用需另行授权。
-2. 在 **服务器 → 内核 → 安装内核** 中选 **Tsubasa**，保留 **最新版（latest）**。面板在安装时查询最新稳定版并保存具体版本，重启不会自动升级。没有启用的入站时，服务保持停止状态。
-3. 在 **节点 → 入站 → 新建入站** 选择同一台服务器和 **Tsubasa**。**端口、UDP 目标和密码都可以留空**。已有 UDP 服务可直接填实际目标，例如 `127.0.0.1:51820` 或 `[::1]:51820`。展开 **高级设置** 可指定密码或关闭 FEC。编辑时留空会保留原目标和密码。
-4. 点击 **创建并下发**。面板自动分配未填的入站端口和密码。目标留空时，节点选择一个当时空闲的本机 UDP 端口。请让 WireGuard 等服务监听返回的地址，之后可在 **客户端** 中查看该地址。Flyx 不保留这个端口，也不会自动创建目标服务。
-5. 在服务器防火墙和云安全组中放行对外的 **入站端口**，例如 `15300`。Flyx 禁用 Tsubasa 自带的防火墙管理，不自动开放或重定向其他 UDP 端口。
-6. 在客户端设备上安装同版本的 `tsubasa-client`。打开入站的 **客户端**，为客户端进程设置环境变量 `TSUBASA_PASSWORD`，再运行面板给出的命令。下面的示例使用 `vpn.example.com` 作为服务器地址。
+在面板的 **服务器 → 内核 → 安装内核** 中选择 Linux amd64 或 arm64 节点和 **Tsubasa**。上游采用 [PolyForm Noncommercial 1.0.0 许可](https://github.com/AFK-in-RL/tsubasa/blob/v314.03/LICENSE)，商用需另行授权。
+
+建议保留 **最新版（latest）**。面板在安装时查询最新稳定版并保存具体版本，重启不会自动升级。列表加载失败时，可选 **手动输入…** 并填写 `314.03`。
+
+安装后没有启用的入站时，内核显示 **空闲**，启用入站后才启动。若显示 **已停止**，检查是否手动停用了内核。若显示 **异常**，打开内核的 **日志** 查看原因。
+
+两种模式都要在服务器防火墙和云安全组中放行对应的 **UDP 入站端口**。FLYX 不自动开放或重定向其他端口。若使用端口映射，先将公网 UDP 端口转发到节点的监听端口，再在入站的 **高级设置** 中填写公网的 **客户端入口地址** 和 **客户端入口端口**。这两个字段只改变客户端连接地址。
+
+### 用 Yamabiko 连接
+
+先[更新服务器并安装 Tsubasa](#tsubasa)，内核版本需为 **314.03 或更高**。节点需有 IPv4 默认路由、`ip` 和 `sysctl`，以及 `iptables` 或 `nft`。Agent 需有 `CAP_NET_ADMIN` 权限，并能读写 `/dev/net/tun` 和 `/proc/sys/net/ipv4/ip_forward`。
+
+使用 [Docker 安装的 Agent](./agent.md#用-docker-安装) 时，请在容器内核对这些条件。默认安装命令未映射 `/dev/net/tun`，仅更新镜像不会增加设备权限。也可用一键脚本直接在支持 TUN 的 Linux 节点上安装 Agent。
+
+::: warning 启用前确认节点可以充当网关
+`tsubasa-tun` 会创建虚拟网卡，临时开启 IPv4 转发并为隧道网段添加 NAT 规则。转发设置会影响同一网络命名空间内的其他服务。正常退出时程序会尝试恢复原设置。若进程被强制终止，或多个网关曾同时运行，停用后请核对 `net.ipv4.ip_forward` 和 NAT 规则。
+:::
+
+1. 在 **节点 → 入站 → 新建入站** 中选服务器和 **Tsubasa**，保留默认的 **Yamabiko (TUN)**。填好名称，端口可留空，无需填写 UDP 目标。
+2. 点击 **创建并下发**。面板生成密码，节点检查网卡、已有路由和其他 TUN 入站后分配一个私有 IPv4 `/24` 网段。若提示冲突，检查节点的内网和 VPN 路由，或换一个节点。
+3. 放行分配的 UDP 端口。确认入站已启用，内核显示 **运行中**。打开入站的 **客户端**，点击 **复制 Yamabiko 链接**。
+4. 在 Yamabiko 的 **节点 → 快速导入节点** 粘贴完整的 `tsubasa://` 链接，点击 **导入**。部分版本的入口是 **服务器 → 通过链接添加**，首次运行时也可直接粘贴。支持扫码的客户端可使用面板上的 **二维码**。
+
+二维码由浏览器在本地生成。链接和二维码都含有入站的共享密码。持有人可能访问节点能连通的内网，**只发给可信用户，勿公开截图**。要让旧链接失效，请点击入站的 **换密钥**，再让各设备重新导入。
+
+节点运行 `tsubasa-tun`，启用 `-gateway -streams -multi -fec`。隧道内可传输 TCP 和 UDP，对外只监听 UDP。
+
+**导入后连不上？** 检查 Yamabiko 的 **路径与会话 → 服务器端口**。选 **不限** 使用链接中的端口，手动指定的端口会覆盖它。可在节点上用 `ss -lunp` 核对实际监听的 UDP 端口。
+
+### Tsubasa UDP 隧道
+
+**UDP 转发** 只连接一个 UDP 服务，不创建 TUN 网卡，也不更改系统路由。此模式不提供 Yamabiko 链接或二维码。请先[更新服务器并安装 Tsubasa](#tsubasa)。
+
+1. 在 **节点 → 入站 → 新建入站** 选择服务器和 **Tsubasa**，填好名称并切换到 **UDP 转发**。已有 UDP 服务可直接填写目标，例如 `127.0.0.1:51820` 或 `[::1]:51820`。展开 **高级设置** 可指定密码或关闭 FEC。编辑时留空会保留原目标和密码。
+2. 点击 **创建并下发**。面板自动分配未填的入站端口和密码。目标留空时，节点选择一个当时空闲的本机 UDP 端口。请让 WireGuard 等服务监听 **客户端** 中显示的 **UDP 目标**。FLYX 不保留这个端口，也不会自动创建目标服务。
+3. 在客户端设备上安装同版本的 `tsubasa-client`。打开入站的 **客户端**，为客户端进程设置环境变量 `TSUBASA_PASSWORD`，再在终端运行面板给出的命令。下面的示例使用 `vpn.example.com` 作为服务器地址。
 
 ```sh
 tsubasa-client -listen 127.0.0.1:15301 -server vpn.example.com:15300 -fec
@@ -52,11 +87,11 @@ tsubasa-client -listen 127.0.0.1:15301 -server vpn.example.com:15300 -fec
 
 将 WireGuard 客户端的 `Endpoint` 改成 `127.0.0.1:15301`。若 WireGuard 接管默认路由，先确保到 Tsubasa 服务器的连接仍走原网络，避免流量回环。面板默认开启前向纠错（FEC），可以减少丢包的影响，也会增加流量。两端设置要一致。更换密码后，更新客户端环境变量并重启客户端。
 
-**选择版本**　列表加载失败时，可以选择 **手动输入…** 并填写 `314.03`。需要回退时可选择 313.90 起的兼容版本。建议优先使用最新版，313.90 和 313.91 缺少 [314.03 的安全修复](https://github.com/AFK-in-RL/tsubasa/releases/tag/v314.03)。
+仅使用 UDP 转发时可回退到 313.90 起的兼容版本，但 313.90 和 313.91 缺少 [314.03 的安全修复](https://github.com/AFK-in-RL/tsubasa/releases/tag/v314.03)。建议优先使用最新稳定版。
 
 ## 协议支持
 
-下表列出代理协议。Tsubasa 只转发 UDP 数据，接入方式见 [Tsubasa UDP 隧道](#tsubasa-udp-隧道)。
+下表列出代理协议。[Tsubasa](#tsubasa) 的两种模式均不支持面板的代理订阅、分流或链式出站。
 
 | 协议 | Xray | sing-box | Snell 内核 | Mieru 内核 |
 |------|:----:|:--------:|:----------:|:----------:|
@@ -78,7 +113,7 @@ tsubasa-client -listen 127.0.0.1:15301 -server vpn.example.com:15300 -fec
 
 ## 功能差异
 
-Tsubasa 支持按入站统计 UDP 流量，每个入站共用一份密码。下表比较其余四个内核。
+Tsubasa 按入站统计外层 UDP 流量，每个入站共用一份密码。下表比较其余四个内核。
 
 | 功能 | Xray | sing-box | Snell 内核 | Mieru 内核 |
 |------|:----:|:--------:|:----------:|:----------:|

@@ -2,6 +2,7 @@ import type { SplitRuleForm } from "./split-rules";
 import type {
   InboundApiItem,
   InboundMutationPayload,
+  InboundSettings,
   KernelCapabilitiesApiData,
   KernelProtocolCap,
 } from "@/api/types";
@@ -120,6 +121,7 @@ export interface InboundForm {
   mieruMtu: string;
   mieruMultiplexing: string;
   mieruHandshakeMode: string;
+  tsubasaMode: InboundSettings["tsubasaMode"];
   tsubasaUpstream: string;
   tsubasaFec: boolean;
   transportType: string;
@@ -356,8 +358,8 @@ export const PRESETS: Preset[] = [
   },
   {
     key: "tsubasa",
-    label: "Tsubasa (UDP)",
-    description: "为 WireGuard 等 UDP 服务提供外层隧道",
+    label: "Tsubasa",
+    description: "Yamabiko (TUN) / UDP 转发",
     kernel: "tsubasa",
     protocol: "tsubasa",
     transport: "udp",
@@ -414,6 +416,7 @@ export function emptyForm(
     mieruMtu: "",
     mieruMultiplexing: "MULTIPLEXING_LOW",
     mieruHandshakeMode: "HANDSHAKE_STANDARD",
+    tsubasaMode: "tun",
     tsubasaUpstream: "",
     tsubasaFec: true,
     transportType: "tcp",
@@ -512,7 +515,7 @@ export function formFromItem(item: InboundApiItem): InboundForm {
     port: String(item.port),
     uuid: item.settings.uuid ?? "",
     flowVision: Boolean(item.settings.flow),
-    password: item.settings.password ?? "",
+    password: item.protocol === "tsubasa" ? "" : (item.settings.password ?? ""),
     method: item.settings.method ?? "",
     ssSubscriptionUsers: Boolean(item.settings.ssSubscriptionUsers),
     snellVersion: item.settings.snellVersion
@@ -540,6 +543,7 @@ export function formFromItem(item: InboundApiItem): InboundForm {
     mieruMultiplexing: item.settings.mieruMultiplexing || "MULTIPLEXING_LOW",
     mieruHandshakeMode:
       item.settings.mieruHandshakeMode || "HANDSHAKE_STANDARD",
+    tsubasaMode: item.settings.tsubasaMode || undefined,
     tsubasaUpstream: item.settings.tsubasaUpstream ?? "",
     tsubasaFec: item.settings.tsubasaFec ?? true,
     transportType: item.transport.type || "tcp",
@@ -680,11 +684,15 @@ export function toPayload(form: InboundForm): InboundMutationPayload {
   if (form.protocol === "tsubasa") {
     return {
       ...common,
-      settings: {
-        password: form.password,
-        tsubasaUpstream: form.tsubasaUpstream.trim(),
-        tsubasaFec: form.tsubasaFec,
-      },
+      settings:
+        form.tsubasaMode === "tun"
+          ? { tsubasaMode: "tun", tsubasaFec: true }
+          : {
+              tsubasaMode: form.tsubasaMode,
+              password: form.password || undefined,
+              tsubasaUpstream: form.tsubasaUpstream.trim(),
+              tsubasaFec: form.tsubasaFec,
+            },
       transport: { type: "udp" },
       security: { type: "none" },
       extra: "",
@@ -836,6 +844,8 @@ export function protocolCap(
 
 export function describeInbound(item: InboundApiItem): string {
   if (item.importedSummary) return item.importedSummary;
+  if (item.protocol === "tsubasa" && item.settings.tsubasaMode === "tun")
+    return "Tsubasa · Yamabiko (TUN)";
   const parts = [PROTOCOL_LABELS[item.protocol] ?? item.protocol];
 
   const implicitTransport = [

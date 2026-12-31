@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -280,6 +281,16 @@ func (m *Manager) Apply(req ApplyRequest) (State, error) {
 		return m.state(req.Type, false), err
 	}
 	bins[""] = mainBin
+	if req.Type == "tsubasa" && slices.ContainsFunc(req.Processes, func(p ProcessSpec) bool { return p.Bin == tsubasaTunBin }) {
+		path := filepath.Join(binDir, tsubasaTunBin)
+		bins[tsubasaTunBin] = path
+		if req.Enabled {
+			if err := m.checkTunStart(inst, path, req.Processes); err != nil {
+				m.setErr(inst, err)
+				return m.state(req.Type, false), err
+			}
+		}
+	}
 	for _, e := range req.Extras {
 		dir := filepath.Join(m.baseDir, req.Type, "bin", "extra-"+e.Name+"-"+e.Version)
 		path, err := m.ensureBinary(inst, e.Name+" "+e.Version, e.Download, dir)
@@ -463,6 +474,7 @@ func (m *Manager) startProcesses(inst *instance) {
 	m.mu.Unlock()
 
 	procs := make([]*process, 0, len(specs))
+	var firstGateway <-chan struct{}
 	for _, spec := range specs {
 		bin := bins[spec.Bin]
 		prefix := ""
@@ -472,7 +484,17 @@ func (m *Manager) startProcesses(inst *instance) {
 		binDir := filepath.Dir(bin)
 		p := newProcess(bin, expandArgs(spec.Args, runDir, binDir), runDir, inst.logs)
 		p.env = expandEnv(spec.Env, runDir, binDir)
-		if len(p.env) > 0 && kernelType != "tsubasa" {
+		if kernelType == "tsubasa" {
+			p.configureTsubasa(spec)
+			if p.tun != nil {
+				// Only the first Tsubasa gateway can restore the original ip_forward.
+				if firstGateway == nil {
+					firstGateway = p.tun.ready
+				} else {
+					p.tun.after = firstGateway
+				}
+			}
+		} else if len(p.env) > 0 {
 			p.env = append(os.Environ(), p.env...)
 		}
 		p.prefix = prefix
@@ -498,7 +520,12 @@ func (m *Manager) stopProcesses(inst *instance) {
 	inst.procs = nil
 	m.mu.Unlock()
 	var wg sync.WaitGroup
+	var firstTun *process
 	for _, p := range procs {
+		if p.tun != nil && firstTun == nil {
+			firstTun = p
+			continue
+		}
 		wg.Add(1)
 		go func(p *process) {
 			defer wg.Done()
@@ -506,6 +533,9 @@ func (m *Manager) stopProcesses(inst *instance) {
 		}(p)
 	}
 	wg.Wait()
+	if firstTun != nil {
+		firstTun.stop()
+	}
 }
 
 // Control handles start / stop / restart / remove for an applied kernel.
@@ -551,6 +581,12 @@ func (m *Manager) Control(kernelType, action string) (State, error) {
 		if kernelType == "tsubasa" && len(inst.req.Processes) == 0 {
 			return m.state(kernelType, false), nil
 		}
+		if path := inst.bins[tsubasaTunBin]; kernelType == "tsubasa" && path != "" {
+			if err := m.checkTunStart(inst, path, inst.req.Processes); err != nil {
+				m.setErr(inst, err)
+				return m.state(kernelType, false), err
+			}
+		}
 		m.stopProcesses(inst)
 		m.mu.Lock()
 		inst.req.Enabled = true
@@ -566,7 +602,11 @@ func (m *Manager) Control(kernelType, action string) (State, error) {
 		return State{}, fmt.Errorf("未知操作: %s", action)
 	}
 	m.persist()
-	return m.state(kernelType, false), syncErr
+	st := m.state(kernelType, false)
+	if kernelType == "tsubasa" && inst.bins[tsubasaTunBin] != "" && st.Enabled && !st.Running {
+		return st, fmt.Errorf("Yamabiko 网关未就绪: %s", st.Error)
+	}
+	return st, syncErr
 }
 
 func (m *Manager) state(kernelType string, withLogs bool) State {

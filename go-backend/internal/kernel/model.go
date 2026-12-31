@@ -55,6 +55,8 @@ type Settings struct {
 	MieruMultiplexing  string `json:"mieruMultiplexing,omitempty"`
 	MieruHandshakeMode string `json:"mieruHandshakeMode,omitempty"`
 
+	TsubasaMode     string `json:"tsubasaMode,omitempty"`
+	TsubasaTunAddr  string `json:"tsubasaTunAddr,omitempty"`
 	TsubasaUpstream string `json:"tsubasaUpstream,omitempty"`
 	TsubasaFEC      *bool  `json:"tsubasaFec,omitempty"`
 }
@@ -402,6 +404,7 @@ func normalizeSettings(in *Inbound) error {
 	s.UUID = strings.TrimSpace(s.UUID)
 	if in.Protocol != ProtocolTsubasa {
 		s.Password = strings.TrimSpace(s.Password)
+		s.TsubasaMode, s.TsubasaTunAddr = "", ""
 		s.TsubasaUpstream, s.TsubasaFEC = "", nil
 	}
 	s.Method = strings.TrimSpace(s.Method)
@@ -535,11 +538,16 @@ func normalizeSettings(in *Inbound) error {
 		}
 	case ProtocolTsubasa:
 		s.UUID, s.Method, s.Flow = "", "", ""
-		s.TsubasaUpstream = strings.TrimSpace(s.TsubasaUpstream)
+		if s.TsubasaTUN() {
+			s.TsubasaUpstream = ""
+		} else {
+			s.TsubasaTunAddr = ""
+			s.TsubasaUpstream = strings.TrimSpace(s.TsubasaUpstream)
+		}
 		if s.Password == "" {
 			s.Password = RandomPassword()
 		}
-		if s.TsubasaFEC == nil {
+		if s.TsubasaFEC == nil || s.TsubasaTUN() {
 			enabled := true
 			s.TsubasaFEC = &enabled
 		}

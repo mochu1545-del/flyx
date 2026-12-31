@@ -56,3 +56,16 @@ func TestKernelPickUDPPortExhausted(t *testing.T) {
 		t.Fatal("selected an excluded port")
 	}
 }
+
+func TestKernelPickTsubasaTunInvalidExclude(t *testing.T) {
+	reporter, panel := newTCPPingTestReporter(t)
+	request := []byte(`{"type":"KernelPickTsubasaTun","requestId":"tun","data":{"exclude":[1]}}`)
+	reporter.handleReceivedMessage(websocket.TextMessage, request)
+	var reply CommandResponse
+	if err := panel.ReadJSON(&reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Type != "KernelPickTsubasaTunResponse" || reply.RequestId != "tun" || reply.Success {
+		t.Fatalf("unexpected TUN allocation reply: %+v", reply)
+	}
+}

@@ -28,7 +28,7 @@
 | SS2022 + ShadowTLS | sing-box | 仅 TCP |
 | NaïveProxy | sing-box | 需要域名和真实证书 |
 | Mieru | Mieru | TCP / UDP 高抗审查传输（Mihomo / Clash 订阅支持） |
-| Tsubasa (UDP) | Tsubasa | 目标留空时自动分配本机 UDP 端口。已有服务可填实际地址，见[接入步骤](./kernels.md#tsubasa-udp-隧道) |
+| Tsubasa | Tsubasa | 新建默认选 [Yamabiko (TUN)](./kernels.md#用-yamabiko-连接)。已有 WireGuard 等服务可选 [UDP 转发](./kernels.md#tsubasa-udp-隧道) |
 | WireGuard | Xray / sing-box | 所有人共用一份客户端配置；分享里有配置文件和二维码，WireGuard 官方 App 可直接导入 |
 | SOCKS5 / HTTP 代理 | Xray / sing-box | 不加密，适合内网或经加密线路中转后使用；订阅用户各有自己的用户名和密码 |
 | Snell / Snell + ShadowTLS | sing-box（1.14+）/ Snell | Surge 专用；两个内核的区别见 [Snell 用哪个内核](./kernels.md#snell-用哪个内核) |
@@ -78,6 +78,8 @@ NaïveProxy 必须使用真实证书（ACME 或证书文件）。
 默认监听 `::`（同时支持 IPv4 和 IPv6）。如果服务器在内核启动参数里完全禁用了 IPv6（`ipv6.disable=1`），部分内核会绑定失败，此时在高级选项里把监听地址改为 `0.0.0.0`。
 
 ## 分享
+
+Tsubasa 入站请点 **客户端**。Yamabiko (TUN) 提供含密码的专用链接和二维码。UDP 转发提供终端命令，不能粘贴到 Yamabiko。两种模式都不加入代理订阅。
 
 点击入站 → **分享**（电脑上也可以直接点行内的“分享”按钮）：显示通用分享链接和二维码；WireGuard 显示配置文件和二维码；Snell 没有通用链接，显示 Surge 配置行（VLESS 亦支持 Surge 导出）。
 
